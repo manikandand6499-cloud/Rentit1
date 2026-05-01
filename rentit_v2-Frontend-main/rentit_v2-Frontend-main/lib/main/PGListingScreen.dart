@@ -6,7 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'package:carousel_slider/carousel_slider.dart';
 
-const String _pgBaseUrl = "http://172.31.127.103:5000";
+const String _pgBaseUrl = "http://10.119.213.103:5000";
 
 // ─────────────────────────────────────────────────────────────
 //  MODEL

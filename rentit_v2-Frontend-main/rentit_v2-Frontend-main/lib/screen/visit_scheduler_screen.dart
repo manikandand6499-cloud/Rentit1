@@ -25,7 +25,7 @@ class VisitSchedulerScreen extends ConsumerStatefulWidget {
 }
 
 class _VisitSchedulerScreenState extends ConsumerState<VisitSchedulerScreen> {
-  static const String API_BASE = "http://172.31.127.103:5000";
+  static const String API_BASE = "http://10.119.213.103:5000";
 
   int activeIndex = 0;
   String? selectedTime;

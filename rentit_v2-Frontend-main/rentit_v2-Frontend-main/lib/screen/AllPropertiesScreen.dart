@@ -15,11 +15,11 @@ class AllPropertiesScreen extends StatefulWidget {
 class _AllPropertiesScreenState extends State<AllPropertiesScreen> {
   List<PropertyModel> properties = [];
   List<PropertyModel> filteredProperties = [];
-  bool isLoading = true;
+  bool isLoading = true; 
   String searchQuery = '';
   String selectedFilter = 'All';
 
-  static const String baseUrl = "http://172.31.127.103:5000";
+  static const String baseUrl = "http://10.119.213.103:5000";
 
   final List<String> filters = [
     'All',

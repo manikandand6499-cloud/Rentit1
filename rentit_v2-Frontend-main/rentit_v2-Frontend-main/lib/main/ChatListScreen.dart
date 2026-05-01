@@ -16,7 +16,7 @@ class _ChatListScreenState extends State<ChatListScreen> {
   bool isLoading = true;
   int? userId;
 
-  final String baseUrl = "http://172.31.127.103:5000";
+  final String baseUrl = "http://10.119.213.103:5000";
 
   final Map<String, String> headers = {"Content-Type": "application/json"};
 

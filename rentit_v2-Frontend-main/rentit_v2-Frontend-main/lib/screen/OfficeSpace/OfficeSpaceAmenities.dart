@@ -5,7 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'OfficeSpacePricedetails.dart';
 
-const String API_BASE = "http://172.31.127.103:5000";
+const String API_BASE = "http://10.119.213.103:5000";
 
 class OfficeSpaceAmenities extends StatefulWidget {
   const OfficeSpaceAmenities({super.key});

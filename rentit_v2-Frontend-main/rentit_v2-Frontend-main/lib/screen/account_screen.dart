@@ -5,7 +5,7 @@ import 'package:rentit/feature/auth/auth_wrapper.dart';
 import 'package:rentit/feature/auth/signin.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-const String kBaseUrl = "http://172.31.127.103:5000";
+const String kBaseUrl = "http://10.119.213.103:5000";
 
 class AccountScreen extends StatefulWidget {
   const AccountScreen({super.key});
@@ -136,20 +136,26 @@ class _AccountScreenState extends State<AccountScreen> {
       children: [
         SizedBox(height: _isMobile ? 16 : 28),
 
-        // Avatar
-        Container(
-          width: avatarSize,
-          height: avatarSize,
-          decoration: BoxDecoration(
-            color: Colors.grey.shade300,
-            shape: BoxShape.circle,
-          ),
-          child: Icon(
-            Icons.person,
-            size: avatarSize * 0.5,
-            color: Colors.grey.shade600,
-          ),
-        ),
+      Container(
+  width: avatarSize,
+  height: avatarSize,
+  decoration: BoxDecoration(
+    color: const Color(0xFF0A7C66), // nice green
+    shape: BoxShape.circle,
+  ),
+  child: Center(
+    child: Text(
+      (user?["name"] != null && user!["name"].toString().isNotEmpty)
+          ? user!["name"][0].toUpperCase()
+          : "?",
+      style: TextStyle(
+        color: Colors.white,
+        fontSize: avatarSize * 0.4,
+        fontWeight: FontWeight.bold,
+      ),
+    ),
+  ),
+),
 
         const SizedBox(height: 12),
 

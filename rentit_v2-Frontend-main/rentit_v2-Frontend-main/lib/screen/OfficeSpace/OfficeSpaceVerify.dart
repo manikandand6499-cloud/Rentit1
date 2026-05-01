@@ -37,7 +37,7 @@ class OfficeSpaceVerify extends StatelessWidget {
       return;
     }
 
-    String link = "http://172.31.127.103:5000/property/$propertyId";
+    String link = "http://10.119.213.103:5000/property/$propertyId";
 
     await Clipboard.setData(ClipboardData(text: link));
 
@@ -64,7 +64,7 @@ class OfficeSpaceVerify extends StatelessWidget {
       return;
     }
 
-    String link = "http://172.31.127.103:5000/property/$propertyId";
+    String link = "http://10.119.213.103:5000/property/$propertyId";
 
     await Clipboard.setData(ClipboardData(text: link));
 

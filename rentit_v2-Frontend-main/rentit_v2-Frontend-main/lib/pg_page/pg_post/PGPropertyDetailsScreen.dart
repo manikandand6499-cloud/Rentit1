@@ -16,7 +16,7 @@ class PGPropertyDetailsScreen extends StatefulWidget {
 }
 
 class _PGPropertyDetailsScreenState extends State<PGPropertyDetailsScreen> {
-  final String API_BASE = "http://172.31.127.103:5000";
+  final String API_BASE = "http://10.119.213.103:5000";
 
   final nameController = TextEditingController();
   final noticeController = TextEditingController();
@@ -269,7 +269,7 @@ class _PGPropertyDetailsScreenState extends State<PGPropertyDetailsScreen> {
 
   // ── Preferred Guests Dropdown ─────────────────────────────────────────────
   Widget _guestsDropdown() {
-    final items = ["Immediately", "Later"];
+    final items = ["Students", "Working Professionals", "Anyone"];
     return Container(
       decoration: BoxDecoration(
         color: Colors.white,
@@ -288,7 +288,7 @@ class _PGPropertyDetailsScreenState extends State<PGPropertyDetailsScreen> {
           focusedBorder: InputBorder.none,
         ),
         hint: Text(
-          "Immediately",
+          "Students",
           style: TextStyle(color: Colors.grey.shade500, fontSize: 14),
         ),
         icon: const Icon(
@@ -488,6 +488,84 @@ class _PGPropertyDetailsScreenState extends State<PGPropertyDetailsScreen> {
       ),
     );
   }
+
+@override
+void initState() {
+  super.initState();
+  loadExistingData();
+}
+
+Future<void> loadExistingData() async {
+  final prefs = await SharedPreferences.getInstance();
+  final propertyId = prefs.getInt("propertyId");
+  final token = prefs.getString("token");
+
+  if (propertyId == null || token == null) return;
+
+  try {
+    final res = await http.get(
+      Uri.parse("$API_BASE/property/$propertyId"),
+      headers: {
+        "Authorization": "Bearer $token",
+      },
+    );
+
+    if (res.statusCode == 200) {
+      final data = jsonDecode(res.body);
+
+      setState(() {
+        // ✅ TEXT FIELDS
+        nameController.text = data["propertyName"] ?? "";
+        landmarkController.text = data["landmark"] ?? "";
+        noticeController.text =
+            data["noticePeriod"]?.toString() ?? "";
+
+        // ✅ DROPDOWNS
+        if (data["preferredTenant"] != null &&
+            data["preferredTenant"].isNotEmpty) {
+          preferredTenant = data["preferredTenant"][0];
+        }
+
+        if (data["preferredGuests"] != null &&
+            data["preferredGuests"].isNotEmpty) {
+          preferredGuest = data["preferredGuests"][0];
+        }
+
+        // ✅ DATE
+        if (data["availableFrom"] != null) {
+          availableFrom = DateTime.parse(data["availableFrom"]);
+        }
+
+        // ✅ TIME
+        if (data["gateClosingTime"] != null) {
+  try {
+    final raw = data["gateClosingTime"];
+
+    if (raw.contains("T")) {
+      // ✅ ISO format (2024-...T22:30:00)
+      final dt = DateTime.parse(raw);
+      gateClosingTime = TimeOfDay(
+        hour: dt.hour,
+        minute: dt.minute,
+      );
+    } else {
+      // ✅ Normal format (22:30)
+      final parts = raw.split(":");
+      gateClosingTime = TimeOfDay(
+        hour: int.parse(parts[0]),
+        minute: int.parse(parts[1]),
+      );
+    }
+  } catch (e) {
+    debugPrint("❌ gate time parse error: $e");
+  }
+}
+      });
+    }
+  } catch (e) {
+    debugPrint("❌ property load error: $e");
+  }
+}
 
   // ── API Call ──────────────────────────────────────────────────────────────
   Future<void> handleNext() async {

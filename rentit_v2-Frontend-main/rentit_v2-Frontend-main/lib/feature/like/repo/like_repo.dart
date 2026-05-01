@@ -2,7 +2,7 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
-const String baseUrl = "http://172.31.127.103:5000";
+const String baseUrl = "http://10.119.213.103:5000";
 
 class LikeRepository {
   Future<List> fetchLikes() async {

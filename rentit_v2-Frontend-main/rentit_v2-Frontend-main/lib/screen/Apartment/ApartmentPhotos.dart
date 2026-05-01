@@ -12,7 +12,7 @@ class ApartmentPhotosScreen extends StatefulWidget {
 }
 
 class _ApartmentPhotosScreenState extends State<ApartmentPhotosScreen> {
-  final String API_BASE = "http://172.31.127.103:5000";
+  final String API_BASE = "http://10.119.213.103:5000";
 
   List<File> images = [];
   File? video;

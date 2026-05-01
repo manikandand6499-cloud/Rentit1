@@ -62,7 +62,7 @@ class _PropertyDetailScreenState extends ConsumerState<PropertyDetailScreen>
   late AnimationController _fadeCtrl;
   late Animation<double> _fadeAnim;
 
-  static const _base = "http://172.31.127.103:5000";
+  static const _base = "http://10.119.213.103:5000";
 
   @override
   void initState() {
@@ -119,49 +119,62 @@ class _PropertyDetailScreenState extends ConsumerState<PropertyDetailScreen>
     }
   }
 
-  Future<void> _load() async {
-    setState(() {
-      _loading = true;
-      _error = null;
-    });
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      final token = prefs.getString("token");
-      final headers = {"Authorization": "Bearer $token"};
+Future<void> _load() async {
+   if (widget.propertyId == null || widget.propertyId <= 0) {
+    print("❌ INVALID PROPERTY ID");
+    return;
+  }
+  setState(() {
+    _loading = true;
+    _error = null;
+  });
 
-      final res = await http.get(
-        Uri.parse("$_base/property/${widget.propertyId}"),
-        headers: headers,
-      );
+  try {
+    final prefs = await SharedPreferences.getInstance();
+    final token = prefs.getString("token");
 
-      if (!mounted) return;
+    final headers = {"Authorization": "Bearer $token"};
 
-      if (res.statusCode == 200) {
-        final prop = jsonDecode(res.body) as Map<String, dynamic>;
-        setState(() {
-          _prop = prop;
-          _loading = false;
-        });
-        _fadeCtrl.forward();
-        _syncLike();
+    // 🔥 ADD THIS BLOCK (VIEW COUNT)
+    await http.post(
+      Uri.parse("$_base/property/${widget.propertyId}/view"),
+      headers: headers,
+    );
 
-        // Load similar and recently viewed after main data is ready
-        _loadSimilar(prop, headers);
-        _loadRecentlyViewed(headers);
-      } else {
-        setState(() {
-          _error = "Server error ${res.statusCode}";
-          _loading = false;
-        });
-      }
-    } catch (e) {
-      if (!mounted) return;
+    // 🔥 EXISTING CODE
+    final res = await http.get(
+      Uri.parse("$_base/property/${widget.propertyId}"),
+      headers: headers,
+    );
+
+    if (!mounted) return;
+
+    if (res.statusCode == 200) {
+      final prop = jsonDecode(res.body) as Map<String, dynamic>;
       setState(() {
-        _error = e.toString();
+        _prop = prop;
+        _loading = false;
+      });
+
+      _fadeCtrl.forward();
+      _syncLike();
+
+      _loadSimilar(prop, headers);
+      _loadRecentlyViewed(headers);
+    } else {
+      setState(() {
+        _error = "Server error ${res.statusCode}";
         _loading = false;
       });
     }
+  } catch (e) {
+    if (!mounted) return;
+    setState(() {
+      _error = e.toString();
+      _loading = false;
+    });
   }
+}
 
   Future<void> _loadSimilar(
     Map<String, dynamic> prop,
@@ -1931,6 +1944,7 @@ class _PropertyDetailScreenState extends ConsumerState<PropertyDetailScreen>
     final city = prop['city']?.toString() ?? "";
     final rent = prop['rent'];
     final id = int.tryParse(prop['id']?.toString() ?? '');
+    
 
     return GestureDetector(
       onTap: id != null

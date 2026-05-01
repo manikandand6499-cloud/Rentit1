@@ -11,7 +11,7 @@ class PGDetailsFormScreen extends StatefulWidget {
 }
 
 class _PGDetailsFormScreenState extends State<PGDetailsFormScreen> {
-  final String API_BASE = "http://172.31.127.103:5000";
+  final String API_BASE = "http://10.119.213.103:5000";
 
   bool loading = false;
 

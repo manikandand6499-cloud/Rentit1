@@ -1,34 +1,35 @@
+// LocationScreen.dart
 import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
+import 'package:rentit/main/filter_model.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 // ─── Constants ────────────────────────────────────────────────────────────────
 
 const String _kGoogleApiKey = "AIzaSyAqHSGVMdOrPb5fj03-jYSSZwWl2dj3Tic";
 
 const Map<String, Map<String, double>> _kCityCentres = {
-  'Chennai': {'lat': 13.0827, 'lng': 80.2707},
+  'Chennai':    {'lat': 13.0827, 'lng': 80.2707},
   'Coimbatore': {'lat': 11.0168, 'lng': 76.9558},
-  'Hyderabad': {'lat': 17.3850, 'lng': 78.4867},
-  'Bangalore': {'lat': 12.9716, 'lng': 77.5946},
+  'Hyderabad':  {'lat': 17.3850, 'lng': 78.4867},
+  'Bangalore':  {'lat': 12.9716, 'lng': 77.5946},
 };
 
 // ─── Theme ────────────────────────────────────────────────────────────────────
 
 class _T {
-  static const Color primary = Color(0xFF0A7C66);
-  static const Color primaryDark = Color(0xFF085F4E);
-  static const Color primaryBg = Color(0xFFF0FAF4);
-  static const Color chip = Color(0xFFD1FAE5);
-  static const Color border = Color(0xFFE5E7EB);
-  static const Color text = Color(0xFF1A1A2E);
-  static const Color muted = Color(0xFF9CA3AF);
-  static const Color muted2 = Color(0xFF4B5563);
-  static const Color bg = Color(0xFFFFFFFF);
-  static const Color surface = Color(0xFFF5F6F8);
-  static const Color blue = Color(0xFF3B82F6);
-  static const Color pink = Color(0xFFEC4899);
+  static const Color primary     = Color(0xFF1A2B40);
+  static const Color primaryBg   = Color(0xFFF0FAF4);
+  static const Color border      = Color(0xFFE5E7EB);
+  static const Color text        = Color(0xFF1A1A2E);
+  static const Color muted       = Color(0xFF9CA3AF);
+  static const Color muted2      = Color(0xFF4B5563);
+  static const Color bg          = Color(0xFFFFFFFF);
+  static const Color chipBg      = Color(0xFFF3F4F6);
+  static const Color sliderTrack = Color(0xFF1A2B40);
+  static const Color accent      = Color(0xFF0A7C66);
 }
 
 // ─── Models ───────────────────────────────────────────────────────────────────
@@ -44,8 +45,8 @@ class _Prediction {
   factory _Prediction.fromJson(Map<String, dynamic> j) {
     final sf = j['structured_formatting'] as Map<String, dynamic>? ?? {};
     return _Prediction(
-      placeId: j['place_id'] as String? ?? '',
-      mainText: sf['main_text'] as String? ?? j['description'] as String? ?? '',
+      placeId:       j['place_id'] as String? ?? '',
+      mainText:      sf['main_text'] as String? ?? j['description'] as String? ?? '',
       secondaryText: sf['secondary_text'] as String? ?? '',
     );
   }
@@ -68,7 +69,7 @@ class _Places {
     String city,
   ) async {
     if (input.trim().isEmpty) return [];
-    final c = _kCityCentres[city];
+    final c   = _kCityCentres[city];
     final loc = c != null
         ? '&location=${c['lat']},${c['lng']}&radius=25000&strictbounds=true'
         : '';
@@ -127,7 +128,7 @@ class _Places {
   }
 }
 
-// ─── LocationScreen ───────────────────────────────────────────────────────────
+// ─── LocationScreen (Filters) ─────────────────────────────────────────────────
 
 class LocationScreen extends StatelessWidget {
   const LocationScreen({super.key});
@@ -135,68 +136,67 @@ class LocationScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: _T.surface,
-      appBar: AppBar(
-        backgroundColor: _T.bg,
-        elevation: 0,
-        surfaceTintColor: Colors.transparent,
-        leading: IconButton(
-          icon: const Icon(
-            Icons.arrow_back_ios_new_rounded,
-            size: 18,
-            color: _T.text,
-          ),
-          onPressed: () => Navigator.pop(context),
-        ),
-        title: const Text(
-          'Find Your PG',
-          style: TextStyle(
-            fontSize: 16,
-            fontWeight: FontWeight.w700,
-            color: _T.text,
-          ),
-        ),
-        bottom: PreferredSize(
-          preferredSize: const Size.fromHeight(1),
-          child: Container(height: 1, color: _T.border),
-        ),
-      ),
-      body: const SafeArea(child: _SearchWidget()),
+      backgroundColor: _T.bg,
+      body: const SafeArea(child: _FiltersWidget()),
     );
   }
 }
 
-// ─── Search Widget ────────────────────────────────────────────────────────────
+// ─── Filters Widget ───────────────────────────────────────────────────────────
 
-class _SearchWidget extends StatefulWidget {
-  const _SearchWidget();
+class _FiltersWidget extends StatefulWidget {
+  const _FiltersWidget();
   @override
-  State<_SearchWidget> createState() => _SearchWidgetState();
+  State<_FiltersWidget> createState() => _FiltersWidgetState();
 }
 
-class _SearchWidgetState extends State<_SearchWidget> {
-  final _ctrl = TextEditingController();
+class _FiltersWidgetState extends State<_FiltersWidget> {
+  final _ctrl  = TextEditingController();
   final _focus = FocusNode();
-  final _link = LayerLink();
+  final _link  = LayerLink();
 
-  // ── User selections ────────────────────────────────────────────────────────
-  // _city     → sent as "city"      param  → AllPropertiesScreen._filterCity
-  // _pgFor    → sent as "pgFor"     param  → AllPropertiesScreen._pgFor
-  //             values: '' | 'Anyone' | 'Boys' | 'Girls'
-  //             AllPropertiesScreen default is "Anyone" so '' means skip the filter
-  // _roomType → sent as "roomType"  param  → AllPropertiesScreen._roomTypes (list)
-  //             values match kRoomTypes: 'Single'|'Double'|'Triple'|'Dormitory'
+  // ── Filter state ───────────────────────────────────────────────────────────
+  // City selection
   String _city = '';
-  String _pgFor = '';
-  String _roomType = '';
 
-  // ── Locality search state ─────────────────────────────────────────────────
-  List<_Prediction> _sugg = [];
-  _PlaceDetails? _place; // set after user picks from dropdown
-  bool _loading = false;
+  // Search type toggle
+  String _searchType = 'Locality'; // 'Locality' | 'Metro'
+
+  // DB: preferredTenant stores ["Boys"], ["Girls"], ["Anyone"]
+  // UI labels → DB values mapping:
+  //   'Boys'  → 'Boys'
+  //   'Girls' → 'Girls'
+  //   'Anyone'→ 'Anyone'
+  String _pgFor = ''; // '' | 'Boys' | 'Girls' | 'Anyone'
+
+  // DB: roomType[].sharing stores e.g. "Single room", "Double sharing", "3 Sharing", "4+ Sharing"
+  // We store exactly the DB sharing value:
+  String _roomType = ''; // '' | 'Single room' | 'Double sharing' | '3 Sharing' | '4+ Sharing'
+
+  // DB: preferredGuests stores ["Students"], ["Working Professionals"], ["Anyone"]
+  String _preferredTenant = ''; // '' | 'Students' | 'Working Professionals' | 'Anyone'
+
+  // DB: availableFrom (date field) — we pass human label to filter_model which converts
+  String _availability = ''; // '' | 'Immediately' | 'Within 15 days' | 'Within 30 days'
+
+  // DB: parking field — values: null | 'Car' | 'Bike' | 'Both' | 'None'
+  // UI: 'Yes' means any parking value that is not null/'None', 'No' means null or 'None'
+  String _parking = ''; // '' | 'Yes' | 'No'
+
+  // DB: foodIncluded field — boolean true/false
+  String _foodIncluded = ''; // '' | 'Yes' | 'No'
+
+  // Rent range — DB: roomType[].rent (numeric)
+  RangeValues _rentRange = const RangeValues(0, 100000);
+  static const double _maxRent = 100000;
+
+  // ── Locality search state ──────────────────────────────────────────────────
+  List<_Prediction> _sugg  = [];
+  _PlaceDetails?    _place;
+  bool _loading  = false;
   bool _noResult = false;
 
-  Timer? _debounce;
+  Timer?        _debounce;
   OverlayEntry? _overlay;
 
   @override
@@ -224,11 +224,7 @@ class _SearchWidgetState extends State<_SearchWidget> {
     if (v.isEmpty) {
       _debounce?.cancel();
       _dropOverlay();
-      setState(() {
-        _sugg = [];
-        _place = null;
-        _noResult = false;
-      });
+      setState(() { _sugg = []; _place = null; _noResult = false; });
       return;
     }
     if (_place != null) setState(() => _place = null);
@@ -248,97 +244,141 @@ class _SearchWidgetState extends State<_SearchWidget> {
     }
   }
 
-  // ── Fetch suggestions ─────────────────────────────────────────────────────
-
   Future<void> _fetch(String v) async {
     if (_city.isEmpty) return;
-    setState(() {
-      _loading = true;
-      _noResult = false;
-    });
+    setState(() { _loading = true; _noResult = false; });
     final res = await _Places.autocomplete(v, _city);
     if (!mounted) return;
     setState(() {
-      _sugg = res;
-      _loading = false;
+      _sugg     = res;
+      _loading  = false;
       _noResult = res.isEmpty && v.isNotEmpty;
     });
     res.isNotEmpty ? _showOverlay() : _dropOverlay();
   }
 
-  // ── Pick suggestion ────────────────────────────────────────────────────────
-
   Future<void> _pick(_Prediction p) async {
     _dropOverlay();
     setState(() {
       _ctrl.text = p.mainText;
-      _sugg = [];
-      _loading = true;
-      _noResult = false;
+      _sugg      = [];
+      _loading   = true;
+      _noResult  = false;
     });
     final d = await _Places.geocode(p.placeId);
     if (!mounted) return;
-    setState(() {
-      _place = d;
-      _loading = false;
-    });
+    setState(() { _place = d; _loading = false; });
   }
 
   void _clearSearch() {
     _dropOverlay();
     _ctrl.clear();
-    setState(() {
-      _sugg = [];
-      _place = null;
-      _noResult = false;
-    });
+    setState(() { _sugg = []; _place = null; _noResult = false; });
     _focus.requestFocus();
   }
 
-  // ── Navigate to AllPropertiesScreen ───────────────────────────────────────
-  //
-  // AllPropertiesScreen.initState() reads:
-  //   _search      = widget.queryParams["search"]   ?? ""
-  //   _locality    = widget.queryParams["locality"] ?? ""
-  //   _pgFor       = widget.queryParams["pgFor"]    ?? "Anyone"
-  //   _filterCity  = widget.queryParams["city"]     ?? "All"
-  //   initRoom     = widget.queryParams["roomType"] ?? ""
-  //
-  // AllPropertiesScreen._filtered then:
-  //   • _filterCity != "All"  → filters p["city"].toLowerCase() == _filterCity.toLowerCase()
-  //   • _locality not empty   → filters locality/landmark/street/pincode contains _locality
-  //   • _search not empty     → filters city/locality/landmark/name/street contains _search
-  //   • _pgFor != "Anyone"    → filters gender matches _pgFor.toLowerCase()
-  //   • _roomTypes not empty  → filters roomType contains each value
-
- void _go() {
-  if (_city.isEmpty) return;
-
-  final params = <String, String>{};
-
-  /// ✅ ALWAYS send city
-  params['city'] = _city;
-
-  /// locality
-  if (_place?.locality.isNotEmpty == true) {
-    params['locality'] = _place!.locality;
+  void _resetAll() {
+    _dropOverlay();
+    _ctrl.clear();
+    setState(() {
+      _city            = '';
+      _searchType      = 'Locality';
+      _pgFor           = '';
+      _roomType        = '';
+      _preferredTenant = '';
+      _availability    = '';
+      _parking         = '';
+      _foodIncluded    = '';
+      _rentRange       = const RangeValues(0, _maxRent);
+      _sugg            = [];
+      _place           = null;
+      _noResult        = false;
+    });
   }
 
-  /// search fallback
-  else if (_ctrl.text.trim().isNotEmpty) {
-    params['search'] = _ctrl.text.trim();
+  // ── Apply filters → build PgFilterModel with correct DB field values ────────
+Future<void> _savePreference(PgFilterModel filter) async {
+  try {
+    final prefs = await SharedPreferences.getInstance();
+    
+    final userId = prefs.getInt("userId");
+
+    print("🔥 USER ID 👉 $userId");
+
+    if (userId == null) {
+      print("❌ USER NOT LOGGED IN");
+      return;
+    }
+
+    final res = await http.post(
+      Uri.parse("http://10.119.213.103:5000/preferences"),
+      headers: {"Content-Type": "application/json"},
+   body: jsonEncode({
+  "userId": userId,
+
+  "city": filter.city.isNotEmpty ? filter.city : null,
+  "locality": filter.locality.isNotEmpty ? filter.locality : null,
+  "search": filter.search.isNotEmpty ? filter.search : null,
+
+  "pgFor": filter.pgFor.isNotEmpty ? filter.pgFor : null,
+  "sharingTypes": filter.sharingTypes.isNotEmpty ? filter.sharingTypes : null,
+  "preferredTenant": filter.preferredTenant.isNotEmpty ? filter.preferredTenant : null,
+
+  "availability": filter.availability.isNotEmpty ? filter.availability : null,
+  "parking": filter.parking.isNotEmpty ? filter.parking : null,
+
+  "foodIncluded": filter.foodIncluded,
+
+  "rentMin": filter.rentMin,
+  "rentMax": filter.rentMax,
+}),
+    );
+
+    print("✅ STATUS 👉 ${res.statusCode}");
+    print("📦 BODY 👉 ${res.body}");
+  } catch (e) {
+    print("❌ API ERROR 👉 $e");
   }
+}
 
-  /// filters
-  if (_pgFor.isNotEmpty) params['pgFor'] = _pgFor;
-  if (_roomType.isNotEmpty) params['roomType'] = _roomType;
 
-  print("PARAMS 👉 $params"); // 🔥 debug
+Future<void> _applyFilters() async {
+  if (_isSaving) return; // 🔥 STOP MULTI CLICK
+
+  _isSaving = true;
+
+  print("🔥 APPLY CLICKED");
+
+  _dropOverlay();
+
+  bool? foodDb;
+  if (_foodIncluded == 'Yes') foodDb = true;
+  if (_foodIncluded == 'No')  foodDb = false;
+
+  final filter = PgFilterModel(
+    city: _city,
+    locality: _place?.locality ?? '',
+    search: _place == null ? _ctrl.text.trim() : '',
+    pgFor: _pgFor,
+    sharingTypes: _roomType.isNotEmpty ? [_roomType] : [],
+    preferredTenant: _preferredTenant,
+    availability: _availability,
+    parking: _parking,
+    foodIncluded: foodDb,
+    rentMin: _rentRange.start.toDouble(),
+    rentMax: _rentRange.end >= _maxRent ? 0.0 : _rentRange.end.toDouble(),
+  );
+
+  await _savePreference(filter);
+
+  _isSaving = false;
+
+  if (!mounted) return;
 
   Navigator.pushNamed(
     context,
-    "/properties",
-    arguments: params,
+    '/properties',
+    arguments: filter.toQueryParams(),
   );
 }
 
@@ -354,7 +394,10 @@ class _SearchWidgetState extends State<_SearchWidget> {
           link: _link,
           showWhenUnlinked: false,
           offset: const Offset(0, 56),
-          child: Material(color: Colors.transparent, child: _dropdown()),
+          child: Material(
+            color: Colors.transparent,
+            child: _dropdown(),
+          ),
         ),
       ),
     );
@@ -366,229 +409,127 @@ class _SearchWidgetState extends State<_SearchWidget> {
     _overlay = null;
   }
 
-  // ══════════════════════════════ BUILD ════════════════════════════════════
+  // ─────────────────────────────── BUILD ────────────────────────────────────
 
   @override
   Widget build(BuildContext context) {
-    return SingleChildScrollView(
-      padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          _card(),
-          const SizedBox(height: 14),
-          _summaryChips(),
-          const SizedBox(height: 14),
-          _searchBtn(),
-          const SizedBox(height: 20),
-          _tipsCard(),
-        ],
-      ),
-    );
-  }
-
-  // ── Summary chips ──────────────────────────────────────────────────────────
-
-  Widget _summaryChips() {
-    final items = <String>[];
-    if (_city.isNotEmpty) items.add('📍 $_city');
-    if (_place?.locality.isNotEmpty == true)
-      items.add('🏘 ${_place!.locality}');
-    if (_pgFor.isNotEmpty) items.add(_pgForEmoji(_pgFor));
-    if (_roomType.isNotEmpty) items.add('🛏 $_roomType Room');
-    if (items.isEmpty) return const SizedBox.shrink();
-    return Wrap(
-      spacing: 8,
-      runSpacing: 6,
-      children: items
-          .map(
-            (c) => Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-              decoration: BoxDecoration(
-                color: _T.primaryBg,
-                border: Border.all(color: _T.chip),
-                borderRadius: BorderRadius.circular(20),
-              ),
-              child: Text(
-                c,
-                style: const TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w600,
-                  color: _T.primary,
-                ),
-              ),
-            ),
-          )
-          .toList(),
-    );
-  }
-
-  String _pgForEmoji(String v) {
-    if (v == 'Boys') return '👦 Boys PG';
-    if (v == 'Girls') return '👧 Girls PG';
-    return '👥 Anyone';
-  }
-
-  // ── Card shell ─────────────────────────────────────────────────────────────
-
-  Widget _card() => Container(
-    decoration: BoxDecoration(
-      color: _T.bg,
-      borderRadius: BorderRadius.circular(16),
-      border: Border.all(color: _T.border),
-      boxShadow: [
-        BoxShadow(
-          color: Colors.black.withOpacity(0.06),
-          blurRadius: 20,
-          offset: const Offset(0, 4),
-        ),
-      ],
-    ),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
+    return Column(
       children: [
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-          decoration: const BoxDecoration(
-            color: _T.primaryBg,
-            borderRadius: BorderRadius.only(
-              topLeft: Radius.circular(16),
-              topRight: Radius.circular(16),
+        _topBar(),
+        const Divider(height: 1, color: _T.border),
+        Expanded(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(16, 16, 16, 100),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _cityDropdownField(),
+                const SizedBox(height: 20),
+                _section('Search Type', _searchTypeToggle()),
+                const SizedBox(height: 20),
+                _landmarkSearchField(),
+                const SizedBox(height: 20),
+                _section('Rent Range', _rentRangeSlider()),
+                const SizedBox(height: 20),
+                // PG For → filters by preferredTenant (Boys/Girls/Anyone)
+                _section('PG For', _pgForChips()),
+                const SizedBox(height: 20),
+                _section('Room Type (Sharing)', _roomTypeChips()),
+                const SizedBox(height: 20),
+                // Preferred Tenant → filters by preferredGuests (Students/Working Professionals/Anyone)
+                _section('Preferred Tenant', _preferredTenantChips()),
+                const SizedBox(height: 20),
+                _section('Availability', _availabilityChips()),
+                const SizedBox(height: 20),
+                _parkingAndFoodRow(),
+              ],
             ),
           ),
-          child: Row(
-            children: [
-              const Icon(Icons.apartment_outlined, size: 18, color: _T.primary),
-              const SizedBox(width: 8),
-              const Text(
-                'PG / Hostel Search',
-                style: TextStyle(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w700,
-                  color: _T.primary,
-                ),
+        ),
+        _applyBar(),
+      ],
+    );
+  }
+
+  // ── Top Bar ────────────────────────────────────────────────────────────────
+
+  Widget _topBar() => Container(
+    height: 56,
+    color: _T.bg,
+    padding: const EdgeInsets.symmetric(horizontal: 4),
+    child: Row(
+      children: [
+        IconButton(
+          icon: const Icon(Icons.close, size: 22, color: _T.text),
+          onPressed: () => Navigator.pop(context),
+        ),
+        const Expanded(
+          child: Center(
+            child: Text(
+              'Filters',
+              style: TextStyle(
+                fontSize: 17,
+                fontWeight: FontWeight.w700,
+                color: _T.text,
               ),
-              const Spacer(),
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 4,
-                ),
-                decoration: BoxDecoration(
-                  color: _T.primary,
-                  borderRadius: BorderRadius.circular(20),
-                ),
-                child: const Text(
-                  'Rent',
-                  style: TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w700,
-                    color: Colors.white,
-                  ),
-                ),
-              ),
-            ],
+            ),
           ),
         ),
-        const Divider(height: 1, color: _T.border),
-        Padding(padding: const EdgeInsets.all(16), child: _body()),
+        IconButton(
+          icon: const Icon(Icons.refresh_rounded, size: 22, color: _T.text),
+          onPressed: _resetAll,
+        ),
       ],
     ),
   );
 
-  // ── Card body ──────────────────────────────────────────────────────────────
+  // ── Section wrapper ────────────────────────────────────────────────────────
 
-  Widget _body() => Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
+  Widget _section(String title, Widget child) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
     children: [
-      _lbl('1. Select City'),
-      const SizedBox(height: 8),
-      _cityDropdown(),
-      const SizedBox(height: 20),
-
-      _lbl('2. Locality / Area  (optional)'),
-      const SizedBox(height: 4),
-      const Text(
-        'Type an area and pick a suggestion for precise results',
-        style: TextStyle(fontSize: 11, color: _T.muted),
-      ),
-      const SizedBox(height: 8),
-      _localityInput(),
-
-      if (_noResult && _ctrl.text.isNotEmpty && _place == null && !_loading)
-        Padding(
-          padding: const EdgeInsets.only(top: 8),
-          child: Row(
-            children: const [
-              Icon(Icons.info_outline_rounded, size: 13, color: _T.muted),
-              SizedBox(width: 6),
-              Expanded(
-                child: Text(
-                  'No areas found — search will use city only.',
-                  style: TextStyle(fontSize: 12, color: _T.muted),
-                ),
-              ),
-            ],
-          ),
+      Text(
+        title,
+        style: const TextStyle(
+          fontSize: 15,
+          fontWeight: FontWeight.w700,
+          color: _T.text,
         ),
-
-      const SizedBox(height: 20),
-      const Divider(height: 1, color: _T.border),
-      const SizedBox(height: 16),
-
-      _lbl('3. PG For'),
-      const SizedBox(height: 10),
-      _pgForRow(),
-
-      const SizedBox(height: 18),
-      const Divider(height: 1, color: _T.border),
-      const SizedBox(height: 16),
-
-      _lbl('4. Room Type  (optional)'),
-      const SizedBox(height: 10),
-      _roomTypeRow(),
+      ),
+      const SizedBox(height: 12),
+      child,
     ],
   );
 
-  // ── City dropdown ──────────────────────────────────────────────────────────
+  // ── City dropdown field ────────────────────────────────────────────────────
 
-  Widget _cityDropdown() => Container(
+  Widget _cityDropdownField() => Container(
     height: 52,
     padding: const EdgeInsets.symmetric(horizontal: 14),
     decoration: BoxDecoration(
       color: _T.bg,
+      border: Border.all(color: _T.border),
       borderRadius: BorderRadius.circular(10),
-      border: Border.all(
-        color: _city.isNotEmpty ? _T.primary : _T.border,
-        width: _city.isNotEmpty ? 1.5 : 1,
-      ),
     ),
     child: Row(
       children: [
-        Icon(
-          Icons.location_city_outlined,
-          size: 18,
-          color: _city.isNotEmpty ? _T.primary : _T.muted,
-        ),
+        const Icon(Icons.location_city_outlined, size: 18, color: _T.muted),
         const SizedBox(width: 10),
         Expanded(
           child: DropdownButtonHideUnderline(
             child: DropdownButton<String>(
               value: _city.isEmpty ? null : _city,
               hint: const Text(
-                'Select city',
+                'Select City',
                 style: TextStyle(fontSize: 14, color: _T.muted),
               ),
-              icon: const Icon(
-                Icons.keyboard_arrow_down_rounded,
-                size: 18,
-                color: _T.muted,
-              ),
+              icon: const Icon(Icons.keyboard_arrow_down_rounded,
+                  size: 20, color: _T.muted),
               style: const TextStyle(fontSize: 14, color: _T.text),
               isExpanded: true,
               onChanged: (v) {
                 setState(() {
-                  _city = v ?? '';
+                  _city  = v ?? '';
                   _place = null;
                 });
                 _clearSearch();
@@ -599,150 +540,133 @@ class _SearchWidgetState extends State<_SearchWidget> {
             ),
           ),
         ),
-        if (_city.isNotEmpty)
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      ],
+    ),
+  );
+
+  // ── Search Type toggle ─────────────────────────────────────────────────────
+
+  Widget _searchTypeToggle() => Container(
+    height: 44,
+    decoration: BoxDecoration(
+      color: _T.chipBg,
+      borderRadius: BorderRadius.circular(10),
+    ),
+    child: Row(
+      children: [
+        _toggleTab(
+          icon: Icons.location_on_rounded,
+          label: 'Locality Search',
+          selected: _searchType == 'Locality',
+          onTap: () => setState(() => _searchType = 'Locality'),
+        ),
+        _toggleTab(
+          icon: Icons.train_outlined,
+          label: 'Search Along Metro',
+          selected: _searchType == 'Metro',
+          onTap: () => setState(() => _searchType = 'Metro'),
+        ),
+      ],
+    ),
+  );
+
+  Widget _toggleTab({
+    required IconData icon,
+    required String label,
+    required bool selected,
+    required VoidCallback onTap,
+  }) =>
+      Expanded(
+        child: GestureDetector(
+          onTap: onTap,
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 150),
+            margin: const EdgeInsets.all(3),
             decoration: BoxDecoration(
-              color: _T.chip,
-              borderRadius: BorderRadius.circular(20),
+              color: selected ? _T.bg : Colors.transparent,
+              borderRadius: BorderRadius.circular(8),
+              boxShadow: selected
+                  ? [
+                      BoxShadow(
+                        color: Colors.black.withOpacity(0.08),
+                        blurRadius: 6,
+                        offset: const Offset(0, 2),
+                      )
+                    ]
+                  : [],
             ),
             child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: const [
-                Icon(Icons.check_circle_rounded, size: 11, color: _T.primary),
-                SizedBox(width: 4),
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(icon, size: 15, color: selected ? _T.text : _T.muted),
+                const SizedBox(width: 6),
                 Text(
-                  'Selected',
+                  label,
                   style: TextStyle(
-                    fontSize: 10,
-                    fontWeight: FontWeight.w700,
-                    color: _T.primary,
+                    fontSize: 13,
+                    fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                    color: selected ? _T.text : _T.muted,
                   ),
                 ),
               ],
             ),
           ),
-      ],
-    ),
-  );
+        ),
+      );
 
-  // ── Locality input ─────────────────────────────────────────────────────────
+  // ── Landmark search field ──────────────────────────────────────────────────
 
-  Widget _localityInput() {
-    final confirmed = _place?.locality.isNotEmpty == true;
+  Widget _landmarkSearchField() {
     return CompositedTransformTarget(
       link: _link,
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 180),
+      child: Container(
         height: 52,
         padding: const EdgeInsets.symmetric(horizontal: 14),
         decoration: BoxDecoration(
-          color: confirmed ? _T.primaryBg : _T.bg,
-          borderRadius: BorderRadius.circular(10),
+          color: _T.bg,
           border: Border.all(
-            color: confirmed
-                ? _T.primary
-                : _focus.hasFocus
-                ? _T.primary
-                : _T.border,
-            width: confirmed || _focus.hasFocus ? 1.5 : 1,
+            color: _focus.hasFocus ? _T.primary : _T.border,
+            width: _focus.hasFocus ? 1.5 : 1,
           ),
+          borderRadius: BorderRadius.circular(10),
         ),
         child: Row(
           children: [
-            AnimatedSwitcher(
-              duration: const Duration(milliseconds: 200),
-              child: confirmed
-                  ? const Icon(
-                      Icons.location_on_rounded,
-                      key: ValueKey('pin'),
-                      size: 18,
-                      color: _T.primary,
-                    )
-                  : Icon(
-                      Icons.search_rounded,
-                      key: const ValueKey('srch'),
-                      size: 18,
-                      color: _city.isEmpty ? _T.muted : _T.primary,
-                    ),
-            ),
+            const Icon(Icons.search_rounded, size: 18, color: _T.muted),
             const SizedBox(width: 10),
             Expanded(
               child: TextField(
                 controller: _ctrl,
-                focusNode: _focus,
-                enabled: _city.isNotEmpty,
-                style: TextStyle(
-                  fontSize: 14,
-                  color: confirmed ? _T.primary : _T.text,
-                  fontWeight: confirmed ? FontWeight.w600 : FontWeight.normal,
-                ),
-                decoration: InputDecoration(
-                  border: InputBorder.none,
-                  isDense: true,
+                focusNode:  _focus,
+                style: const TextStyle(fontSize: 14, color: _T.text),
+                decoration: const InputDecoration(
+                  border:         InputBorder.none,
+                  isDense:        true,
                   contentPadding: EdgeInsets.zero,
-                  hintText: _city.isNotEmpty
-                      ? 'e.g. Anna Nagar, T Nagar…'
-                      : 'Select a city first',
-                  hintStyle: const TextStyle(fontSize: 14, color: _T.muted),
+                  hintText:       'Search locality or landmark',
+                  hintStyle:      TextStyle(fontSize: 14, color: _T.muted),
                 ),
                 onTap: () {
-                  if (_ctrl.text.isNotEmpty && _sugg.isNotEmpty) _showOverlay();
+                  if (_ctrl.text.isNotEmpty && _sugg.isNotEmpty)
+                    _showOverlay();
                 },
               ),
             ),
             if (_loading)
               const SizedBox(
-                width: 16,
-                height: 16,
+                width: 16, height: 16,
                 child: CircularProgressIndicator(
-                  strokeWidth: 2,
-                  color: _T.primary,
-                ),
+                  strokeWidth: 2, color: _T.accent),
               )
-            else if (_ctrl.text.isNotEmpty) ...[
-              if (confirmed)
-                Container(
-                  margin: const EdgeInsets.only(right: 6),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 3,
-                  ),
-                  decoration: BoxDecoration(
-                    color: _T.chip,
-                    borderRadius: BorderRadius.circular(20),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: const [
-                      Icon(
-                        Icons.check_circle_rounded,
-                        size: 11,
-                        color: _T.primary,
-                      ),
-                      SizedBox(width: 4),
-                      Text(
-                        'Pinned',
-                        style: TextStyle(
-                          fontSize: 10,
-                          fontWeight: FontWeight.w700,
-                          color: _T.primary,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              GestureDetector(
-                onTap: _clearSearch,
-                child: Container(
-                  padding: const EdgeInsets.all(2),
-                  decoration: const BoxDecoration(
-                    color: _T.border,
-                    shape: BoxShape.circle,
-                  ),
-                  child: const Icon(Icons.close, size: 12, color: _T.muted2),
-                ),
-              ),
+            else ...[
+              if (_ctrl.text.isNotEmpty)
+                GestureDetector(
+                  onTap: _clearSearch,
+                  child: const Icon(Icons.close, size: 16, color: _T.muted),
+                )
+              else
+                const Icon(Icons.my_location_rounded,
+                    size: 18, color: _T.muted),
             ],
           ],
         ),
@@ -753,7 +677,7 @@ class _SearchWidgetState extends State<_SearchWidget> {
   // ── Suggestions dropdown ───────────────────────────────────────────────────
 
   Widget _dropdown() => Container(
-    constraints: const BoxConstraints(maxHeight: 300),
+    constraints: const BoxConstraints(maxHeight: 280),
     decoration: BoxDecoration(
       color: _T.bg,
       borderRadius: BorderRadius.circular(12),
@@ -766,155 +690,225 @@ class _SearchWidgetState extends State<_SearchWidget> {
         ),
       ],
     ),
-    child: Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Flexible(
-          child: ListView.separated(
-            shrinkWrap: true,
-            padding: EdgeInsets.zero,
-            itemCount: _sugg.length,
-            separatorBuilder: (_, __) =>
-                const Divider(height: 1, color: _T.border, indent: 44),
-            itemBuilder: (_, i) {
-              final p = _sugg[i];
-              return InkWell(
-                onTap: () => _pick(p),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 14,
-                    vertical: 12,
+    child: ListView.separated(
+      shrinkWrap: true,
+      padding: EdgeInsets.zero,
+      itemCount: _sugg.length,
+      separatorBuilder: (_, __) =>
+          const Divider(height: 1, color: _T.border, indent: 44),
+      itemBuilder: (_, i) {
+        final p = _sugg[i];
+        return InkWell(
+          onTap: () => _pick(p),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            child: Row(
+              children: [
+                Container(
+                  width: 28,
+                  height: 28,
+                  decoration: BoxDecoration(
+                    color: _T.primaryBg,
+                    borderRadius: BorderRadius.circular(8),
                   ),
-                  child: Row(
+                  child: const Icon(Icons.location_on_outlined,
+                      size: 15, color: _T.accent),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Container(
-                        width: 28,
-                        height: 28,
-                        decoration: BoxDecoration(
-                          color: _T.primaryBg,
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                        child: const Icon(
-                          Icons.location_on_outlined,
-                          size: 15,
-                          color: _T.primary,
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              p.mainText,
-                              style: const TextStyle(
-                                fontSize: 13,
-                                fontWeight: FontWeight.w600,
-                                color: _T.text,
-                              ),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                            if (p.secondaryText.isNotEmpty) ...[
-                              const SizedBox(height: 2),
-                              Text(
-                                p.secondaryText,
-                                style: const TextStyle(
-                                  fontSize: 11,
-                                  color: _T.muted,
-                                ),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ],
-                          ],
-                        ),
-                      ),
-                      const Icon(
-                        Icons.north_west_rounded,
-                        size: 13,
-                        color: _T.muted,
-                      ),
+                      Text(p.mainText,
+                          style: const TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                              color: _T.text),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis),
+                      if (p.secondaryText.isNotEmpty) ...[
+                        const SizedBox(height: 2),
+                        Text(p.secondaryText,
+                            style: const TextStyle(
+                                fontSize: 11, color: _T.muted),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis),
+                      ],
                     ],
                   ),
                 ),
-              );
-            },
-          ),
-        ),
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-          decoration: const BoxDecoration(
-            color: Color(0xFFFAFAFA),
-            border: Border(top: BorderSide(color: _T.border)),
-            borderRadius: BorderRadius.only(
-              bottomLeft: Radius.circular(12),
-              bottomRight: Radius.circular(12),
+                const Icon(Icons.north_west_rounded,
+                    size: 13, color: _T.muted),
+              ],
             ),
           ),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.end,
-            children: [
-              const Text(
-                'powered by ',
-                style: TextStyle(fontSize: 10, color: _T.muted),
-              ),
-              Image.network(
-                'https://developers.google.com/static/maps/documentation/images/google_on_white.png',
-                height: 12,
-                errorBuilder: (_, __, ___) => const Text(
-                  'Google',
-                  style: TextStyle(fontSize: 10, color: _T.muted),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ],
+        );
+      },
     ),
   );
 
-  // ── PG For chips ───────────────────────────────────────────────────────────
+  // ── Rent Range Slider ──────────────────────────────────────────────────────
 
-  Widget _pgForRow() {
-    // IMPORTANT: These label values are passed directly as "pgFor" param.
-    // AllPropertiesScreen._pgFor defaults to "Anyone".
-    // It filters: g == _pgFor.toLowerCase()
-    // So "Boys" → matches gender=="boys", "Girls" → gender=="girls"
-    // "Anyone" → _pgFor != "Anyone" is false → no filter applied (shows all)
-    final opts = [
-      {'label': 'Anyone', 'icon': Icons.people_rounded, 'color': _T.primary},
-      {'label': 'Boys', 'icon': Icons.male_rounded, 'color': _T.blue},
-      {'label': 'Girls', 'icon': Icons.female_rounded, 'color': _T.pink},
+  Widget _rentRangeSlider() => Column(
+    children: [
+      SliderTheme(
+        data: SliderTheme.of(context).copyWith(
+          trackHeight: 3,
+          activeTrackColor:   _T.sliderTrack,
+          inactiveTrackColor: _T.border,
+          thumbColor:         _T.sliderTrack,
+          thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 10),
+          overlayColor: _T.sliderTrack.withOpacity(0.12),
+          rangeTrackShape: const RoundedRectRangeSliderTrackShape(),
+          rangeThumbShape:
+              const RoundRangeSliderThumbShape(enabledThumbRadius: 10),
+        ),
+        child: RangeSlider(
+          values:    _rentRange,
+          min:       0,
+          max:       _maxRent,
+          divisions: 100,
+          onChanged: (v) => setState(() => _rentRange = v),
+        ),
+      ),
+      const SizedBox(height: 4),
+      Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Text('₹ ${_formatNum(_rentRange.start.toInt())}',
+              style: const TextStyle(fontSize: 12, color: _T.muted2)),
+          Text(
+            _rentRange.end >= _maxRent
+                ? '₹ 1,00,000+'
+                : '₹ ${_formatNum(_rentRange.end.toInt())}',
+            style: const TextStyle(fontSize: 12, color: _T.muted2),
+          ),
+        ],
+      ),
+    ],
+  );
+
+  String _formatNum(int n) {
+    if (n <= 0) return '0';
+    final s = n.toString();
+    if (s.length <= 3) return s;
+    final last3 = s.substring(s.length - 3);
+    String rest = s.substring(0, s.length - 3);
+    String result = '';
+    int count = 0;
+    for (int i = rest.length - 1; i >= 0; i--) {
+      result = rest[i] + result;
+      count++;
+      if (count == 2 && i != 0) { result = ',$result'; count = 0; }
+    }
+    return '$result,$last3';
+  }
+
+  // ── PG For chips ───────────────────────────────────────────────────────────
+  // Maps to DB field: preferredTenant — values: ["Boys"], ["Girls"], ["Anyone"]
+
+  Widget _pgForChips() => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      const Text(
+        'Filters by who the PG is listed for (Boys / Girls / Anyone)',
+        style: TextStyle(fontSize: 11, color: _T.muted),
+      ),
+      const SizedBox(height: 8),
+      Wrap(
+        spacing: 10,
+        runSpacing: 10,
+        children: [
+          // UI: 'Boys'   → DB preferredTenant contains 'Boys'
+          // UI: 'Girls'  → DB preferredTenant contains 'Girls'
+          // UI: 'Anyone' → DB preferredTenant contains 'Anyone'
+          _pgForChip('Boys',   Icons.male_rounded),
+          _pgForChip('Girls',  Icons.female_rounded),
+          _pgForChip('Anyone', Icons.people_outline),
+        ],
+      ),
+    ],
+  );
+
+  Widget _pgForChip(String label, IconData icon) {
+    final sel = _pgFor == label;
+    return GestureDetector(
+      onTap: () => setState(() => _pgFor = sel ? '' : label),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 150),
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+        decoration: BoxDecoration(
+          color:  sel ? _T.primary : _T.chipBg,
+          border: Border.all(
+            color: sel ? _T.primary : _T.border,
+            width: 1.5,
+          ),
+          borderRadius: BorderRadius.circular(24),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, size: 16,
+                color: sel ? Colors.white : _T.muted2),
+            const SizedBox(width: 6),
+            Text(
+              label,
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w500,
+                color: sel ? Colors.white : _T.muted2,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  // ── Room Type chips ────────────────────────────────────────────────────────
+  // Maps to DB field: roomType[].sharing
+  // IMPORTANT: values must match DB exactly (case-sensitive)
+
+  Widget _roomTypeChips() {
+    // DB sharing values (from your schema screenshots):
+    final opts = <Map<String, dynamic>>[
+      {'label': 'Single room',    'db': 'Single room',    'icon': Icons.person_outline},
+      {'label': 'Double sharing', 'db': 'Double sharing', 'icon': Icons.people_outline},
+      {'label': 'Three Sharing',      'db': 'Three Sharing',      'icon': Icons.group_outlined},
+      {'label': '4 Sharing',     'db': '4 Sharing',     'icon': Icons.groups_outlined},
     ];
     return Wrap(
       spacing: 10,
       runSpacing: 10,
       children: opts.map((o) {
-        final lbl = o['label'] as String;
-        final icon = o['icon'] as IconData;
-        final color = o['color'] as Color;
-        final sel = _pgFor == lbl;
+        final dbVal = o['db'] as String;
+        final lbl   = o['label'] as String;
+        final icon  = o['icon'] as IconData;
+        final sel   = _roomType == dbVal;
         return GestureDetector(
-          onTap: () => setState(() => _pgFor = sel ? '' : lbl),
+          onTap: () => setState(() => _roomType = sel ? '' : dbVal),
           child: AnimatedContainer(
             duration: const Duration(milliseconds: 150),
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
             decoration: BoxDecoration(
-              color: sel ? color : _T.bg,
-              border: Border.all(color: sel ? color : _T.border, width: 1.5),
+              color:  sel ? _T.primary : _T.chipBg,
+              border: Border.all(
+                color: sel ? _T.primary : _T.border,
+                width: 1.5,
+              ),
               borderRadius: BorderRadius.circular(24),
             ),
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Icon(icon, size: 15, color: sel ? Colors.white : _T.muted2),
+                Icon(icon, size: 16,
+                    color: sel ? Colors.white : _T.muted2),
                 const SizedBox(width: 6),
                 Text(
                   lbl,
                   style: TextStyle(
                     fontSize: 13,
-                    fontWeight: FontWeight.w600,
+                    fontWeight: FontWeight.w500,
                     color: sel ? Colors.white : _T.muted2,
                   ),
                 ),
@@ -926,170 +920,175 @@ class _SearchWidgetState extends State<_SearchWidget> {
     );
   }
 
-  // ── Room Type chips ────────────────────────────────────────────────────────
+  // ── Preferred Tenant chips ─────────────────────────────────────────────────
+  // Maps to DB field: preferredGuests — values: ["Students"], ["Working Professionals"], ["Anyone"]
 
-  Widget _roomTypeRow() {
-    // Values match kRoomTypes exactly: "Single","Double","Triple","Dormitory"
-    // AllPropertiesScreen checks: _roomTypes.any((r) => rt.toLowerCase().contains(r.toLowerCase()))
-    const opts = ['Single', 'Double', 'Triple', 'Dormitory'];
-    return Wrap(
-      spacing: 8,
-      runSpacing: 8,
-      children: [
-        _chip('Any', _roomType.isEmpty, () => setState(() => _roomType = '')),
-        ...opts.map(
-          (r) => _chip(
-            r,
-            _roomType == r,
-            () => setState(() => _roomType = _roomType == r ? '' : r),
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _chip(String label, bool sel, VoidCallback onTap) => GestureDetector(
-    onTap: onTap,
-    child: AnimatedContainer(
-      duration: const Duration(milliseconds: 150),
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-      decoration: BoxDecoration(
-        color: sel ? _T.primary : _T.bg,
-        border: Border.all(color: sel ? _T.primary : _T.border, width: 1.5),
-        borderRadius: BorderRadius.circular(20),
+  Widget _preferredTenantChips() => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      const Text(
+        'Filters by preferred guests (Students / Working Professionals)',
+        style: TextStyle(fontSize: 11, color: _T.muted),
       ),
-      child: Text(
-        label,
-        style: TextStyle(
-          fontSize: 13,
-          fontWeight: FontWeight.w600,
-          color: sel ? Colors.white : _T.muted2,
-        ),
+      const SizedBox(height: 8),
+      Wrap(
+        spacing: 10,
+        runSpacing: 10,
+        children: ['Students', 'Working Professionals', 'Anyone'].map((lbl) {
+          final sel = _preferredTenant == lbl;
+          return _filterChip(
+            label:   lbl,
+            selected: sel,
+            onTap:   () => setState(
+                () => _preferredTenant = sel ? '' : lbl),
+          );
+        }).toList(),
       ),
-    ),
+    ],
   );
 
-  // ── Search button ──────────────────────────────────────────────────────────
+  // ── Availability chips ─────────────────────────────────────────────────────
 
-  Widget _searchBtn() {
-    final ok = _city.isNotEmpty;
-    return GestureDetector(
-      onTap: ok ? _go : null,
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 150),
-        height: 54,
-        decoration: BoxDecoration(
-          color: ok ? _T.primary : _T.muted,
-          borderRadius: BorderRadius.circular(12),
-          boxShadow: ok
-              ? [
-                  BoxShadow(
-                    color: _T.primary.withOpacity(0.35),
-                    blurRadius: 14,
-                    offset: const Offset(0, 4),
-                  ),
-                ]
-              : [],
-        ),
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.center,
+  Widget _availabilityChips() => Wrap(
+    spacing: 10,
+    runSpacing: 10,
+    children: ['Immediately', 'Within 15 days', 'Within 30 days'].map((lbl) {
+      final sel = _availability == lbl;
+      return _filterChip(
+        label:    lbl,
+        selected: sel,
+        onTap:    () => setState(() => _availability = sel ? '' : lbl),
+      );
+    }).toList(),
+  );
+
+  // ── Parking + Food Included ────────────────────────────────────────────────
+  // DB parking field: 'Car' | 'Bike' | 'Both' | null
+  // DB foodIncluded:  true | false (boolean)
+
+  Widget _parkingAndFoodRow() => Row(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      Expanded(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Icon(Icons.search_rounded, size: 20, color: Colors.white),
-            const SizedBox(width: 10),
-            Text(
-              ok ? 'Search PGs in $_city' : 'Select a city to search',
-              style: const TextStyle(
-                fontSize: 15,
-                fontWeight: FontWeight.w600,
-                color: Colors.white,
-              ),
+            const Text('Parking',
+                style: TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w700,
+                    color: _T.text)),
+            const SizedBox(height: 4),
+            const Text('Car / Bike / Both',
+                style: TextStyle(fontSize: 11, color: _T.muted)),
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: ['Yes', 'No'].map((lbl) {
+                final sel = _parking == lbl;
+                return _filterChip(
+                  label:    lbl,
+                  selected: sel,
+                  onTap:    () => setState(
+                      () => _parking = sel ? '' : lbl),
+                );
+              }).toList(),
             ),
           ],
         ),
       ),
-    );
-  }
-
-  // ── Tips card ──────────────────────────────────────────────────────────────
-
-  Widget _tipsCard() {
-    final tips = [
-      (
-        Icons.location_on_outlined,
-        'Select a city first. Optionally type your area for precise results.',
-      ),
-      (
-        Icons.people_outlined,
-        'Choose Boys, Girls or Anyone to pre-filter by gender.',
-      ),
-      (
-        Icons.tune_rounded,
-        'Refine further with budget, amenities & more on the results page.',
-      ),
-    ];
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: _T.primaryBg,
-        border: Border.all(color: _T.chip),
-        borderRadius: BorderRadius.circular(12),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Row(
-            children: [
-              Icon(
-                Icons.lightbulb_outline_rounded,
-                size: 14,
-                color: _T.primary,
-              ),
-              SizedBox(width: 6),
-              Text(
-                'Search Tips',
+      const SizedBox(width: 16),
+      Expanded(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text('Food Included',
                 style: TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w700,
-                  color: _T.primary,
-                ),
-              ),
-            ],
+                    fontSize: 15,
+                    fontWeight: FontWeight.w700,
+                    color: _T.text)),
+            const SizedBox(height: 4),
+            const Text('Lunch / Dinner / Both',
+                style: TextStyle(fontSize: 11, color: _T.muted)),
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: ['Yes', 'No'].map((lbl) {
+                final sel = _foodIncluded == lbl;
+                return _filterChip(
+                  label:    lbl,
+                  selected: sel,
+                  onTap:    () => setState(
+                      () => _foodIncluded = sel ? '' : lbl),
+                );
+              }).toList(),
+            ),
+          ],
+        ),
+      ),
+    ],
+  );
+
+  // ── Generic filter chip ────────────────────────────────────────────────────
+
+  Widget _filterChip({
+    required String label,
+    required bool selected,
+    required VoidCallback onTap,
+  }) =>
+      GestureDetector(
+        onTap: onTap,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 150),
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+          decoration: BoxDecoration(
+            color:  selected ? _T.primary : _T.chipBg,
+            border: Border.all(
+              color: selected ? _T.primary : _T.border,
+              width: 1.5,
+            ),
+            borderRadius: BorderRadius.circular(24),
           ),
-          const SizedBox(height: 10),
-          ...tips.map(
-            (t) => Padding(
-              padding: const EdgeInsets.only(bottom: 7),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Icon(t.$1, size: 13, color: _T.primaryDark),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      t.$2,
-                      style: const TextStyle(
-                        fontSize: 12,
-                        color: _T.muted2,
-                        height: 1.4,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
+          child: Text(
+            label,
+            style: TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.w500,
+              color: selected ? Colors.white : _T.muted2,
             ),
           ),
-        ],
-      ),
-    );
-  }
+        ),
+      );
 
-  Widget _lbl(String t) => Text(
-    t,
-    style: const TextStyle(
-      fontSize: 12,
-      fontWeight: FontWeight.w600,
-      color: _T.muted2,
-      letterSpacing: 0.3,
+  // ── Apply Filters bottom bar ───────────────────────────────────────────────
+bool _isSaving = false;
+
+Widget _applyBar() => Container(
+  color: _T.bg,
+  padding: const EdgeInsets.fromLTRB(16, 10, 16, 16),
+  child: SizedBox(
+    height: 56,
+    width: double.infinity,
+    child: ElevatedButton(
+      onPressed: _isSaving ? null : _applyFilters, // ✅ guaranteed click
+      style: ElevatedButton.styleFrom(
+        backgroundColor: _T.primary,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(12),
+        ),
+      ),
+      child: const Text(
+        'APPLY FILTERS',
+        style: TextStyle(
+          fontSize: 15,
+          fontWeight: FontWeight.w700,
+          color: Colors.white,
+          letterSpacing: 1.2,
+        ),
+      ),
     ),
-  );
+  ),
+);
 }

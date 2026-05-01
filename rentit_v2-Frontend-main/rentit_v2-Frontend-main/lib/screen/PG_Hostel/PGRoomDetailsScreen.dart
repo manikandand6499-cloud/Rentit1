@@ -11,7 +11,7 @@ class PGRoomDetailsScreen extends StatefulWidget {
 }
 
 class _PGRoomDetailsScreenState extends State<PGRoomDetailsScreen> {
-  final String API_BASE = "http://172.31.127.103:5000";
+  final String API_BASE = "http://10.119.213.103:5000";
 
   List<Map<String, dynamic>> rooms = [];
   bool loading = false;

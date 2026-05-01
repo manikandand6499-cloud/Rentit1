@@ -1,3 +1,5 @@
+// PGAmenitiesScreen.dart
+
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
@@ -11,7 +13,7 @@ class PGAmenitiesScreen extends StatefulWidget {
 }
 
 class _PGAmenitiesScreenState extends State<PGAmenitiesScreen> {
-  final String API_BASE = "http://172.31.127.103:5000";
+  final String API_BASE = "http://10.119.213.103:5000";
 
   String parking = "";
   bool foodIncluded = false;
@@ -63,11 +65,12 @@ class _PGAmenitiesScreenState extends State<PGAmenitiesScreen> {
     "mess": "Mess",
   };
 
-  final propertyDescriptionController = TextEditingController();
+  final TextEditingController propertyDescriptionController =
+      TextEditingController();
   bool loading = false;
 
-  // ── Steps ─────────────────────────────────────────────────────────────────
-  final int currentStep = 3; // Amenities = step 4
+  // ── Steps ─────────────────────────────────
+  final int currentStep = 3;
   final List<String> stepLabels = [
     "Room Details",
     "Property details",
@@ -78,7 +81,172 @@ class _PGAmenitiesScreenState extends State<PGAmenitiesScreen> {
     "Verify",
   ];
 
-  // ── Progress Card ─────────────────────────────────────────────────────────
+  // ── Lifecycle ─────────────────────────────
+  @override
+  void initState() {
+    super.initState();
+    loadExistingData(); // ✅ Correctly inside State class
+  }
+
+  @override
+  void dispose() {
+    propertyDescriptionController.dispose();
+    super.dispose();
+  }
+
+  // ── API: Load existing data ───────────────
+  Future<void> loadExistingData() async {
+    final prefs = await SharedPreferences.getInstance();
+    final propertyId = prefs.getInt("propertyId");
+    final token = prefs.getString("token");
+
+    if (propertyId == null || token == null) {
+      debugPrint("❌ propertyId or token missing");
+      return;
+    }
+
+    try {
+      final res = await http.get(
+        Uri.parse("$API_BASE/property/$propertyId"),
+        headers: {"Authorization": "Bearer $token"},
+      );
+
+      debugPrint("📦 AMENITIES RESPONSE: ${res.body}");
+
+      if (!mounted) return;
+
+      if (res.statusCode == 200) {
+        final data = jsonDecode(res.body);
+
+        setState(() {
+          // ✅ Parking
+          parking = data["parking"] ?? "";
+
+          // ✅ Food
+          foodIncluded = data["foodIncluded"] ?? false;
+
+          if (data["foodType"] != null) {
+            foodType["breakfast"] = data["foodType"]["breakfast"] ?? false;
+            foodType["lunch"] = data["foodType"]["lunch"] ?? false;
+            foodType["dinner"] = data["foodType"]["dinner"] ?? false;
+          }
+
+          // ✅ Amenities
+          if (data["pgAmenities"] != null) {
+            amenities.forEach((key, _) {
+              amenities[key] = data["pgAmenities"][key] ?? false;
+            });
+          }
+
+          // ✅ Restrictions
+          if (data["restrictions"] != null) {
+            restrictions["smoking"] =
+                data["restrictions"]["smoking"] ?? false;
+            restrictions["drinking"] =
+                data["restrictions"]["drinking"] ?? false;
+            restrictions["nonVegAllowed"] =
+                data["restrictions"]["nonVeg"] ?? false;
+            restrictions["girlsEntry"] =
+                data["restrictions"]["girlsEntry"] ?? false;
+            restrictions["loudMusic"] =
+                data["restrictions"]["loudMusic"] ?? false;
+          }
+
+          // ✅ Description
+          propertyDescriptionController.text =
+              data["propertyDescription"] ?? "";
+        });
+      } else {
+        debugPrint("❌ Load failed: ${res.statusCode}");
+      }
+    } catch (e) {
+      debugPrint("❌ amenities load error: $e");
+    }
+  }
+
+  // ── API: Save & Navigate ──────────────────
+  Future<void> handleNext() async {
+    final prefs = await SharedPreferences.getInstance();
+    final propertyId = prefs.getInt("propertyId");
+    final token = prefs.getString("token");
+
+    if (token == null) {
+      debugPrint("❌ token missing");
+      return;
+    }
+    if (propertyId == null) {
+      debugPrint("❌ propertyId missing");
+      return;
+    }
+
+    try {
+      setState(() => loading = true);
+
+      final payload = {
+        "foodIncluded": foodIncluded,
+        "foodType": foodIncluded
+            ? {
+                "breakfast": foodType["breakfast"],
+                "lunch": foodType["lunch"],
+                "dinner": foodType["dinner"],
+              }
+            : null,
+        "pgAmenities": {
+          "laundry": amenities["laundry"],
+          "roomCleaning": amenities["roomCleaning"],
+          "wifi": amenities["wifi"],
+          "commonTV": amenities["commonTV"],
+          "lift": amenities["lift"],
+          "powerBackup": amenities["powerBackup"],
+          "refrigerator": amenities["refrigerator"],
+          "mess": amenities["mess"],
+        },
+        "restrictions": {
+          "smoking": restrictions["smoking"],
+          "drinking": restrictions["drinking"],
+          "nonVeg": restrictions["nonVegAllowed"],
+          "girlsEntry": restrictions["girlsEntry"],
+          "loudMusic": restrictions["loudMusic"],
+        },
+        "parking": parking,
+        "propertyDescription":
+            propertyDescriptionController.text.trim(),
+      };
+
+      final response = await http.put(
+        Uri.parse("$API_BASE/property/$propertyId/amenities"),
+        headers: {
+          "Authorization": "Bearer $token",
+          "Content-Type": "application/json",
+        },
+        body: jsonEncode(payload),
+      );
+
+      debugPrint("STATUS: ${response.statusCode}");
+      debugPrint("BODY: ${response.body}");
+
+      if (!mounted) return;
+
+      if (response.statusCode == 200) {
+        Navigator.pushNamed(context, "/pgPhotos");
+      } else {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text("Save failed: ${response.statusCode}")),
+        );
+      }
+    } catch (e) {
+      debugPrint("❌ handleNext error: $e");
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text("Error saving")),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => loading = false);
+    }
+  }
+
+  // ── Progress Card ─────────────────────────
   Widget _progressCard() {
     return Container(
       margin: const EdgeInsets.fromLTRB(16, 16, 16, 0),
@@ -136,7 +304,10 @@ class _PGAmenitiesScreenState extends State<PGAmenitiesScreen> {
                 ),
                 const Text(
                   "4/7",
-                  style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold),
+                  style: TextStyle(
+                    fontSize: 10,
+                    fontWeight: FontWeight.bold,
+                  ),
                 ),
               ],
             ),
@@ -146,7 +317,7 @@ class _PGAmenitiesScreenState extends State<PGAmenitiesScreen> {
     );
   }
 
-  // ── Step Pills ────────────────────────────────────────────────────────────
+  // ── Step Pills ────────────────────────────
   Widget _stepPills() {
     final visibleSteps = [
       "Room Details",
@@ -155,7 +326,7 @@ class _PGAmenitiesScreenState extends State<PGAmenitiesScreen> {
       "Photos",
       "Contact",
     ];
-    final activeIndex = 2; // "Amenities" in visibleSteps
+    const activeIndex = 2; // "Amenities"
 
     return SingleChildScrollView(
       scrollDirection: Axis.horizontal,
@@ -187,7 +358,8 @@ class _PGAmenitiesScreenState extends State<PGAmenitiesScreen> {
 
           return Container(
             margin: const EdgeInsets.only(right: 10),
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
+            padding:
+                const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
             decoration: BoxDecoration(
               color: bg,
               borderRadius: BorderRadius.circular(30),
@@ -209,7 +381,8 @@ class _PGAmenitiesScreenState extends State<PGAmenitiesScreen> {
                   style: TextStyle(
                     color: fg,
                     fontSize: 12,
-                    fontWeight: isCurrent ? FontWeight.w600 : FontWeight.w500,
+                    fontWeight:
+                        isCurrent ? FontWeight.w600 : FontWeight.w500,
                   ),
                 ),
               ],
@@ -220,20 +393,20 @@ class _PGAmenitiesScreenState extends State<PGAmenitiesScreen> {
     );
   }
 
-  // ── Section Label ─────────────────────────────────────────────────────────
+  // ── Section Label ─────────────────────────
   Widget _sectionLabel(String text) => Padding(
-    padding: const EdgeInsets.only(bottom: 10),
-    child: Text(
-      text,
-      style: const TextStyle(
-        fontWeight: FontWeight.w600,
-        fontSize: 14,
-        color: Colors.black87,
-      ),
-    ),
-  );
+        padding: const EdgeInsets.only(bottom: 10),
+        child: Text(
+          text,
+          style: const TextStyle(
+            fontWeight: FontWeight.w600,
+            fontSize: 14,
+            color: Colors.black87,
+          ),
+        ),
+      );
 
-  // ── Checkbox Row Item ─────────────────────────────────────────────────────
+  // ── Checkbox Row Item ─────────────────────
   Widget _checkItem(String label, bool value, Function(bool) onChanged) {
     return GestureDetector(
       onTap: () => onChanged(!value),
@@ -265,7 +438,7 @@ class _PGAmenitiesScreenState extends State<PGAmenitiesScreen> {
     );
   }
 
-  // ── Parking Dropdown ──────────────────────────────────────────────────────
+  // ── Parking Dropdown ──────────────────────
   Widget _parkingDropdown() {
     return Container(
       decoration: BoxDecoration(
@@ -276,7 +449,8 @@ class _PGAmenitiesScreenState extends State<PGAmenitiesScreen> {
       child: DropdownButtonFormField<String>(
         value: parking.isEmpty ? null : parking,
         decoration: const InputDecoration(
-          contentPadding: EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+          contentPadding:
+              EdgeInsets.symmetric(horizontal: 14, vertical: 4),
           border: InputBorder.none,
           enabledBorder: InputBorder.none,
           focusedBorder: InputBorder.none,
@@ -303,7 +477,7 @@ class _PGAmenitiesScreenState extends State<PGAmenitiesScreen> {
     );
   }
 
-  // ── Amenity Icon Tile ─────────────────────────────────────────────────────
+  // ── Amenity Icon Tile ─────────────────────
   Widget _amenityTile(String key) {
     final selected = amenities[key]!;
     final label = amenityLabels[key]!;
@@ -316,7 +490,9 @@ class _PGAmenitiesScreenState extends State<PGAmenitiesScreen> {
           color: Colors.white,
           borderRadius: BorderRadius.circular(10),
           border: Border.all(
-            color: selected ? const Color(0xff0f766e) : Colors.grey.shade300,
+            color: selected
+                ? const Color(0xff0f766e)
+                : Colors.grey.shade300,
             width: selected ? 1.5 : 1,
           ),
         ),
@@ -326,7 +502,9 @@ class _PGAmenitiesScreenState extends State<PGAmenitiesScreen> {
             Icon(
               icon,
               size: 26,
-              color: selected ? const Color(0xff0f766e) : Colors.grey.shade500,
+              color: selected
+                  ? const Color(0xff0f766e)
+                  : Colors.grey.shade500,
             ),
             const SizedBox(height: 6),
             Text(
@@ -334,8 +512,11 @@ class _PGAmenitiesScreenState extends State<PGAmenitiesScreen> {
               textAlign: TextAlign.center,
               style: TextStyle(
                 fontSize: 11,
-                color: selected ? const Color(0xff0f766e) : Colors.black87,
-                fontWeight: selected ? FontWeight.w600 : FontWeight.normal,
+                color: selected
+                    ? const Color(0xff0f766e)
+                    : Colors.black87,
+                fontWeight:
+                    selected ? FontWeight.w600 : FontWeight.normal,
               ),
             ),
           ],
@@ -344,64 +525,7 @@ class _PGAmenitiesScreenState extends State<PGAmenitiesScreen> {
     );
   }
 
-  // ── API ───────────────────────────────────────────────────────────────────
-  Future<void> handleNext() async {
-    final prefs = await SharedPreferences.getInstance();
-    final propertyId = prefs.getInt("propertyId");
-    final token = prefs.getString("token");
-
-    try {
-      setState(() => loading = true);
-
-      final payload = {
-        "foodIncluded": foodIncluded,
-        "foodType": foodIncluded
-            ? {
-                "breakfast": foodType["breakfast"],
-                "lunch": foodType["lunch"],
-                "dinner": foodType["dinner"],
-              }
-            : null,
-        "pgAmenities": {
-          "laundry": amenities["laundry"],
-          "roomCleaning": amenities["roomCleaning"],
-          "wifi": amenities["wifi"],
-          "commonTV": amenities["commonTV"],
-          "lift": amenities["lift"],
-          "powerBackup": amenities["powerBackup"],
-          "refrigerator": amenities["refrigerator"],
-          "mess": amenities["mess"],
-        },
-        "restrictions": {
-          "smoking": restrictions["smoking"],
-          "drinking": restrictions["drinking"],
-          "nonVeg": restrictions["nonVegAllowed"],
-          "girlsEntry": restrictions["girlsEntry"],
-          "loudMusic": restrictions["loudMusic"],
-        },
-        "parking": parking,
-        "propertyDescription": propertyDescriptionController.text.trim(),
-      };
-
-      await http.put(
-        Uri.parse("$API_BASE/property/$propertyId/amenities"),
-        headers: {
-          "Authorization": "Bearer $token",
-          "Content-Type": "application/json",
-        },
-        body: jsonEncode(payload),
-      );
-
-      Navigator.pushNamed(context, "/pgPhotos");
-    } catch (e) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text("Error saving")));
-    } finally {
-      setState(() => loading = false);
-    }
-  }
-
+  // ── Build ─────────────────────────────────
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -425,20 +549,20 @@ class _PGAmenitiesScreenState extends State<PGAmenitiesScreen> {
           // Step pills
           SliverToBoxAdapter(child: _stepPills()),
 
-          SliverToBoxAdapter(child: const SizedBox(height: 20)),
+          const SliverToBoxAdapter(child: SizedBox(height: 20)),
 
-          // ── Form ────────────────────────────────────────────────────────
+          // ── Form ──────────────────────────────────
           SliverPadding(
             padding: const EdgeInsets.symmetric(horizontal: 16),
             sliver: SliverList(
               delegate: SliverChildListDelegate([
-                // ── Parking ────────────────────────────────────────────
+                // ── Parking ──────────────────────────
                 _sectionLabel("Parking"),
                 _parkingDropdown(),
 
                 const SizedBox(height: 24),
 
-                // ── Food Included ──────────────────────────────────────
+                // ── Food Included ─────────────────────
                 _sectionLabel("Food Included"),
                 Row(
                   children: [
@@ -483,7 +607,7 @@ class _PGAmenitiesScreenState extends State<PGAmenitiesScreen> {
 
                 const SizedBox(height: 24),
 
-                // ── Restrictions ───────────────────────────────────────
+                // ── Restrictions ──────────────────────
                 _sectionLabel("Restrictions"),
                 Wrap(
                   spacing: 20,
@@ -507,19 +631,21 @@ class _PGAmenitiesScreenState extends State<PGAmenitiesScreen> {
                     _checkItem(
                       "Non-Veg",
                       restrictions["nonVegAllowed"]!,
-                      (v) => setState(() => restrictions["nonVegAllowed"] = v),
+                      (v) =>
+                          setState(() => restrictions["nonVegAllowed"] = v),
                     ),
                     _checkItem(
                       "Girl's Entry",
                       restrictions["girlsEntry"]!,
-                      (v) => setState(() => restrictions["girlsEntry"] = v),
+                      (v) =>
+                          setState(() => restrictions["girlsEntry"] = v),
                     ),
                   ],
                 ),
 
                 const SizedBox(height: 24),
 
-                // ── Description ────────────────────────────────────────
+                // ── Description ───────────────────────
                 _sectionLabel("Description"),
                 Container(
                   decoration: BoxDecoration(
@@ -532,7 +658,8 @@ class _PGAmenitiesScreenState extends State<PGAmenitiesScreen> {
                     maxLines: 4,
                     style: const TextStyle(fontSize: 14),
                     decoration: InputDecoration(
-                      hintText: "Write a few lines about your property",
+                      hintText:
+                          "Write a few lines about your property",
                       hintStyle: TextStyle(
                         color: Colors.grey.shade400,
                         fontSize: 14,
@@ -547,7 +674,7 @@ class _PGAmenitiesScreenState extends State<PGAmenitiesScreen> {
 
                 const SizedBox(height: 24),
 
-                // ── Add Common Amenities heading ───────────────────────
+                // ── Common Amenities ──────────────────
                 const Text(
                   "Add Common Amenities",
                   style: TextStyle(
@@ -568,7 +695,7 @@ class _PGAmenitiesScreenState extends State<PGAmenitiesScreen> {
 
                 const SizedBox(height: 12),
 
-                // ── Amenity Grid (3 cols) ──────────────────────────────
+                // ── Amenity Grid (3 cols) ─────────────
                 GridView.count(
                   crossAxisCount: 3,
                   shrinkWrap: true,
@@ -586,7 +713,7 @@ class _PGAmenitiesScreenState extends State<PGAmenitiesScreen> {
             ),
           ),
 
-          // ── Next Button ──────────────────────────────────────────────
+          // ── Next Button ───────────────────────────
           SliverPadding(
             padding: const EdgeInsets.fromLTRB(16, 0, 16, 32),
             sliver: SliverToBoxAdapter(

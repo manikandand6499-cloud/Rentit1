@@ -12,7 +12,7 @@ class ApartmentAmenitiesScreen extends StatefulWidget {
 }
 
 class _ApartmentAmenitiesScreenState extends State<ApartmentAmenitiesScreen> {
-  final String API_BASE = "http://172.31.127.103:5000";
+  final String API_BASE = "http://10.119.213.103:5000";
 
   int bathroom = 0;
   int balcony = 0;

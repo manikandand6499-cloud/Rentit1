@@ -1,3 +1,4 @@
+// PostpertyNavscreen.dart
 import 'dart:convert';
 
 import 'package:dropdown_button2/dropdown_button2.dart';
@@ -20,7 +21,7 @@ class PostPropertyScreen extends StatefulWidget {
 }
 
 class _PostPropertyScreenState extends State<PostPropertyScreen> {
-  final String baseUrl = "http://172.31.127.103:5000";
+  final String baseUrl = "http://10.119.213.103:5000";
 
   String mainType = "";
   String subType = "";

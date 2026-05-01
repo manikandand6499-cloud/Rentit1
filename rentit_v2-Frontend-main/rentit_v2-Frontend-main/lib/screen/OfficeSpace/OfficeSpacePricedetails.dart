@@ -4,7 +4,7 @@ import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'OfficeSpacePhotos.dart';
 
-const String API_BASE = "http://172.31.127.103:5000";
+const String API_BASE = "http://10.119.213.103:5000";
 
 class OfficeSpacePricedetails extends StatefulWidget {
   const OfficeSpacePricedetails({super.key});

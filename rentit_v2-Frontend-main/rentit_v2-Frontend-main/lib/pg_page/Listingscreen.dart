@@ -1,9 +1,11 @@
+// Listingscreen.dart
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:rentit/pg_page/pg_post/PGRoomTypeDetailsScreen.dart';
 
-const String API_BASE = "http://172.31.127.103:5000";
+const String API_BASE = "http://10.119.213.103:5000";
 
 // ── Palette ──────────────────────────────────
 const Color _kGreen = Color(0xFF0A7C66);
@@ -35,6 +37,7 @@ class _MyListingsScreenState extends State<MyListingsScreen>
 
   final List<String> tabs = ["All", "Active", "Inactive", "Deleted"];
 
+  // ── Lifecycle ─────────────────────────────
   @override
   void initState() {
     super.initState();
@@ -53,6 +56,7 @@ class _MyListingsScreenState extends State<MyListingsScreen>
     super.dispose();
   }
 
+  // ── API Calls ─────────────────────────────
   Future<void> loadProperties() async {
     setState(() {
       loading = true;
@@ -94,10 +98,15 @@ class _MyListingsScreenState extends State<MyListingsScreen>
 
   // ── Derived lists ─────────────────────────
   List<Map<String, dynamic>> get allProperties => properties;
-  List<Map<String, dynamic>> get activeProperties =>
-      properties.where((p) => p["isDraft"] == false && p["currentStep"] == 7).toList();
-  List<Map<String, dynamic>> get inactiveProperties =>
-      properties.where((p) => p["isDraft"] == true && p["currentStep"] >= 3).toList();
+
+  List<Map<String, dynamic>> get activeProperties => properties
+      .where((p) => p["isDraft"] == false && p["currentStep"] == 7)
+      .toList();
+
+  List<Map<String, dynamic>> get inactiveProperties => properties
+      .where((p) => p["isDraft"] == true && p["currentStep"] >= 3)
+      .toList();
+
   List<Map<String, dynamic>> get deletedProperties =>
       properties.where((p) => p["isDeleted"] == true).toList();
 
@@ -136,6 +145,7 @@ class _MyListingsScreenState extends State<MyListingsScreen>
   String get listingCountLabel =>
       "${loading ? 0 : visibleProperties.length} total properties";
 
+  // ── Build ─────────────────────────────────
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -184,28 +194,24 @@ class _MyListingsScreenState extends State<MyListingsScreen>
   Widget _buildTabBar() {
     return Container(
       color: Colors.white,
-      child: Column(
-        children: [
-          TabBar(
-            controller: _tabController,
-            isScrollable: true,
-            tabAlignment: TabAlignment.start,
-            labelColor: _kGreen,
-            unselectedLabelColor: _kText3,
-            labelStyle: const TextStyle(
-              fontSize: 13,
-              fontWeight: FontWeight.w700,
-            ),
-            unselectedLabelStyle: const TextStyle(
-              fontSize: 13,
-              fontWeight: FontWeight.w500,
-            ),
-            indicatorColor: _kGreen,
-            indicatorWeight: 2.5,
-            dividerColor: _kBorder,
-            tabs: tabs.map((t) => Tab(text: t)).toList(),
-          ),
-        ],
+      child: TabBar(
+        controller: _tabController,
+        isScrollable: true,
+        tabAlignment: TabAlignment.start,
+        labelColor: _kGreen,
+        unselectedLabelColor: _kText3,
+        labelStyle: const TextStyle(
+          fontSize: 13,
+          fontWeight: FontWeight.w700,
+        ),
+        unselectedLabelStyle: const TextStyle(
+          fontSize: 13,
+          fontWeight: FontWeight.w500,
+        ),
+        indicatorColor: _kGreen,
+        indicatorWeight: 2.5,
+        dividerColor: _kBorder,
+        tabs: tabs.map((t) => Tab(text: t)).toList(),
       ),
     );
   }
@@ -287,9 +293,8 @@ class _MyListingsScreenState extends State<MyListingsScreen>
     final images = p["images"] as List? ?? [];
     final room = getRoom(p);
     final rent = room?["rent"];
-    final views = p["views"] ?? 0;
+    final views = p["views"] ?? p["totalViews"] ?? 0;
     final enquiries = p["enquiries"] ?? 0;
-    final amenities = (room?["amenities"] as List?) ?? [];
 
     // Status config
     String statusLabel;
@@ -331,7 +336,6 @@ class _MyListingsScreenState extends State<MyListingsScreen>
                   ClipRRect(
                     borderRadius: const BorderRadius.only(
                       topLeft: Radius.circular(16),
-                      bottomLeft: Radius.circular(0),
                     ),
                     child: images.isNotEmpty
                         ? Image.network(
@@ -339,7 +343,8 @@ class _MyListingsScreenState extends State<MyListingsScreen>
                             width: 120,
                             height: 130,
                             fit: BoxFit.cover,
-                            errorBuilder: (_, __, ___) => _placeholder(120, 130),
+                            errorBuilder: (_, __, ___) =>
+                                _placeholder(120, 130),
                           )
                         : _placeholder(120, 130),
                   ),
@@ -428,7 +433,8 @@ class _MyListingsScreenState extends State<MyListingsScreen>
                       // Stats row: views + enquiries
                       Row(
                         children: [
-                          _statChip(Icons.visibility_outlined, "$views views"),
+                          _statChip(
+                              Icons.visibility_outlined, "$views views"),
                           const SizedBox(width: 10),
                           _statChip(Icons.chat_bubble_outline,
                               "$enquiries enquiries"),
@@ -446,50 +452,67 @@ class _MyListingsScreenState extends State<MyListingsScreen>
             ],
           ),
 
-          // ── Boost / Premium expired banner ──
+          // ── Premium expired banner ──
           if (isPremiumExpired) _buildPremiumExpiredBanner(),
 
-          // ── Boost this listing (for active listings) ──
+          // ── Boost banner (active listings only) ──
           if (isLive && !isPremiumExpired) _buildBoostBanner(p),
         ],
       ),
     );
   }
 
+  // ── Action Buttons ────────────────────────
   Widget _buildActionButtons(
     Map<String, dynamic> p,
     bool isLive,
     bool isDraft,
     bool isPremiumExpired,
   ) {
+    Future<void> handleEdit() async {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setInt("propertyId", p["id"]);
+      if (!mounted) return;
+      Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) => PGRoomTypeDetailsScreen(
+            selectedCity: p["city"] ?? "",
+          ),
+        ),
+      );
+    }
+
     if (isLive) {
-      // Active: Edit + Manage Rooms
       return Row(
         children: [
-          _outlineBtn(Icons.edit_outlined, "Edit", () {}),
+          _outlineBtn(Icons.edit_outlined, "Edit", handleEdit),
           const SizedBox(width: 8),
-          _solidBtn("Manage Rooms", _kGreen, () {}),
+          _solidBtn("Manage Rooms", _kGreen, () {
+            // TODO: implement manage rooms navigation
+          }),
         ],
       );
     } else if (isDraft) {
-      // Inactive: Edit + Activate
       return Row(
         children: [
-          _outlineBtn(Icons.edit_outlined, "Edit", () {}),
+          _outlineBtn(Icons.edit_outlined, "Edit", handleEdit),
           const SizedBox(width: 8),
-          _solidBtn("Activate", _kGreen, () {}),
+          _solidBtn("Activate", _kGreen, () {
+            // TODO: implement activate API call
+          }),
         ],
       );
     } else {
-      // Pending
       return Row(
         children: [
-          _outlineBtn(Icons.edit_outlined, "Edit", () {}),
+          _outlineBtn(Icons.edit_outlined, "Edit", handleEdit),
         ],
       );
     }
   }
 
+  // ── Boost Banner ──────────────────────────
   Widget _buildBoostBanner(Map<String, dynamic> p) {
     return Container(
       decoration: const BoxDecoration(
@@ -520,9 +543,12 @@ class _MyListingsScreenState extends State<MyListingsScreen>
           ),
           const SizedBox(width: 8),
           GestureDetector(
-            onTap: () {},
+            onTap: () {
+              // TODO: implement boost/upgrade navigation
+            },
             child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+              padding:
+                  const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
               decoration: BoxDecoration(
                 color: _kOrange,
                 borderRadius: BorderRadius.circular(8),
@@ -542,6 +568,7 @@ class _MyListingsScreenState extends State<MyListingsScreen>
     );
   }
 
+  // ── Premium Expired Banner ─────────────────
   Widget _buildPremiumExpiredBanner() {
     return Container(
       decoration: const BoxDecoration(
@@ -556,7 +583,8 @@ class _MyListingsScreenState extends State<MyListingsScreen>
       child: Row(
         children: [
           Container(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+            padding:
+                const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
             decoration: BoxDecoration(
               color: _kOrange.withOpacity(0.15),
               borderRadius: BorderRadius.circular(6),
@@ -572,9 +600,12 @@ class _MyListingsScreenState extends State<MyListingsScreen>
           ),
           const Spacer(),
           GestureDetector(
-            onTap: () {},
+            onTap: () {
+              // TODO: implement renew plan navigation
+            },
             child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 5),
+              padding:
+                  const EdgeInsets.symmetric(horizontal: 14, vertical: 5),
               decoration: BoxDecoration(
                 color: _kOrange,
                 borderRadius: BorderRadius.circular(8),
@@ -594,8 +625,7 @@ class _MyListingsScreenState extends State<MyListingsScreen>
     );
   }
 
-  // ── Reusable widgets ──────────────────────
-
+  // ── Reusable Widgets ──────────────────────
   Widget _statChip(IconData icon, String label) {
     return Row(
       children: [

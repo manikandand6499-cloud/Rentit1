@@ -4,7 +4,7 @@ import 'package:http/http.dart' as http;
 import 'package:rentit/pg_page/pg_post/PostpertyNavscreen.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-const String API_BASE = "http://172.31.127.103:5000";
+const String API_BASE = "http://10.119.213.103:5000";
 
 const Color _kGreen = Color(0xFF0A7C66);
 const Color _kGreenLight = Color(0xFFF0FAF4);
@@ -27,10 +27,11 @@ class _DashboardPageState extends State<DashboardPage> {
   String? error;
   String activeTab = "all";
 
-  // ✅ FIX: dynamic name from SharedPreferences
+  int totalViews = 0;
+
   String userName = "";
 
-  final List<Map<String, dynamic>> enquiries = [
+  final List<Map<String, dynamic>> enquiries = [  
     {
       "name": "Priya Sharma",
       "property": "Sea View Stays PG",
@@ -59,6 +60,7 @@ class _DashboardPageState extends State<DashboardPage> {
     super.initState();
     _loadUserName();
     loadProperties();
+     loadViews();
   }
 
   // ✅ FIX: load real name from SharedPreferences
@@ -70,37 +72,67 @@ class _DashboardPageState extends State<DashboardPage> {
     });
   }
 
-  Future<void> loadProperties() async {
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      final token = prefs.getString("token");
-      final res = await http.get(
-        Uri.parse("$API_BASE/property/my"),
-        headers: {
-          "Authorization": "Bearer $token",
-          "Content-Type": "application/json",
-        },
-      );
-      if (!mounted) return;
-      if (res.statusCode == 200) {
-        final data = jsonDecode(res.body);
-        setState(() {
-          properties = List<Map<String, dynamic>>.from(data);
-          loading = false;
-        });
-      } else {
-        setState(() {
-          error = "Server error ${res.statusCode}";
-          loading = false;
-        });
-      }
-    } catch (e) {
+Future<void> loadViews() async {
+  try {
+    final prefs = await SharedPreferences.getInstance();
+    final token = prefs.getString("token");
+
+    final res = await http.get(
+      Uri.parse("$API_BASE/views/count"),
+      headers: {
+        "Authorization": "Bearer $token",
+      },
+    );
+
+    if (!mounted) return;
+
+    if (res.statusCode == 200) {
+      final data = jsonDecode(res.body);
       setState(() {
-        error = e.toString();
+        totalViews = data["count"] ?? 0;
+      });
+    }
+  } catch (e) {
+    print("Views error: $e");
+  }
+}
+
+
+Future<void> loadProperties() async {
+  try {
+    final prefs = await SharedPreferences.getInstance();
+    final token = prefs.getString("token");
+
+    final res = await http.get(
+      Uri.parse("$API_BASE/property/my"),
+      headers: {
+        "Authorization": "Bearer $token",
+        "Content-Type": "application/json",
+      },
+    );
+
+    if (!mounted) return;
+
+    if (res.statusCode == 200) {
+      final data = jsonDecode(res.body);
+      setState(() {
+        properties = List<Map<String, dynamic>>.from(data);
+        loading = false;
+      });
+    } else {
+      setState(() {
+        error = "Server error ${res.statusCode}";
         loading = false;
       });
     }
+  } catch (e) {
+    if (!mounted) return; // 🔥 FIX
+    setState(() {
+      error = e.toString();
+      loading = false;
+    });
   }
+}
 
   List get active => properties
       .where((p) => p["isDraft"] == false && p["currentStep"] == 7)
@@ -319,7 +351,7 @@ class _DashboardPageState extends State<DashboardPage> {
                         icon: Icons.remove_red_eye_outlined,
                         iconColor: const Color(0xFF0EA5E9),
                         iconBg: const Color(0xFFE0F2FE),
-                        value: "156",
+                        value: totalViews.toString(),
                         label: "Total Views",
                         sub: "+27%",
                         subColor: const Color(0xFF0EA5E9),

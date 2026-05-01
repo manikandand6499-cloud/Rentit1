@@ -11,8 +11,9 @@ class PGContactDetailsScreen extends StatefulWidget {
   State<PGContactDetailsScreen> createState() => _PGContactDetailsScreenState();
 }
 
+
 class _PGContactDetailsScreenState extends State<PGContactDetailsScreen> {
-  final String baseUrl = "http://172.31.127.103:5000";
+  final String baseUrl = "http://10.119.213.103:5000";
 
   final nameController = TextEditingController();
   final mobileController = TextEditingController();
@@ -20,6 +21,11 @@ class _PGContactDetailsScreenState extends State<PGContactDetailsScreen> {
   bool whatsappUpdates = false;
   bool isLoading = false;
   String? whoShowsProperty;
+  @override
+void initState() {
+  super.initState();
+  loadExistingData();
+}
 
   // ── Steps ─────────────────────────────────────────────────────────────────
   final int currentStep = 5; // Contact = step 6
@@ -29,7 +35,41 @@ class _PGContactDetailsScreenState extends State<PGContactDetailsScreen> {
     "Contact",
     "Verify",
   ];
+Future<void> loadExistingData() async {
+  final prefs = await SharedPreferences.getInstance();
+  final propertyId = prefs.getInt("propertyId");
+  final token = prefs.getString("token");
 
+  if (propertyId == null || token == null) return;
+
+  try {
+    final res = await http.get(
+      Uri.parse("$baseUrl/property/$propertyId"),
+      headers: {
+        "Authorization": "Bearer $token",
+      },
+    );
+
+    print("📦 CONTACT RESPONSE: ${res.body}");
+
+    if (res.statusCode == 200) {
+      final data = jsonDecode(res.body);
+if (!mounted) return;
+      setState(() {
+        // ✅ NAME
+        nameController.text = data["contactName"] ?? "";
+
+        // ✅ MOBILE
+        mobileController.text = data["mobileNo"] ?? "";
+
+        // ✅ WHATSAPP
+        whatsappUpdates = data["whatsappupdates"] ?? false;
+      });
+    }
+  } catch (e) {
+    debugPrint("❌ contact load error: $e");
+  }
+}
   // ── Progress Card ─────────────────────────────────────────────────────────
   Widget _progressCard() {
     return Container(

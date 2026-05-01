@@ -15,7 +15,7 @@ class ApartmentLocationDetailsScreen extends StatefulWidget {
 
 class _ApartmentLocationDetailsScreenState
     extends State<ApartmentLocationDetailsScreen> {
-  final String API_BASE = "http://172.31.127.103:5000";
+  final String API_BASE = "http://10.119.213.103:5000";
 
   // ── State ──────────────────────────────────────────────────────────────────
   String city = "";

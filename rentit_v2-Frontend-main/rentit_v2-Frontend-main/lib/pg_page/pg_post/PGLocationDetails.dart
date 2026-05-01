@@ -867,7 +867,7 @@ class PGLocationDetailsScreen extends StatefulWidget {
 }
 
 class _PGLocationDetailsScreenState extends State<PGLocationDetailsScreen> {
-  final String API_BASE = "http://172.31.127.103:5000";
+  final String API_BASE = "http://10.119.213.103:5000";
   final String MAPS_API_KEY = "AIzaSyALDMYAfDXu-dDv5dXd6VuQCJCTsRPG4UY";
 
   final TextEditingController localityCtrl = TextEditingController();
@@ -908,6 +908,7 @@ class _PGLocationDetailsScreenState extends State<PGLocationDetailsScreen> {
         cityCoordinates[widget.selectedCity] ?? LatLng(13.0827, 80.2707);
     latitude = coords.latitude;
     longitude = coords.longitude;
+    loadExistingData();
   }
 
   @override
@@ -980,7 +981,44 @@ class _PGLocationDetailsScreenState extends State<PGLocationDetailsScreen> {
       ),
     );
   }
+Future<void> loadExistingData() async {
+  final prefs = await SharedPreferences.getInstance();
+  final propertyId = prefs.getInt("propertyId");
+  final token = prefs.getString("token");
 
+  if (propertyId == null || token == null) return;
+
+  try {
+    final res = await http.get(
+      Uri.parse("$API_BASE/property/$propertyId"),
+      headers: {
+        "Authorization": "Bearer $token",
+      },
+    );
+
+    print("📦 LOCATION RESPONSE: ${res.body}");
+
+    if (res.statusCode == 200) {
+      final data = jsonDecode(res.body);
+
+      setState(() {
+        // ✅ TEXTFIELDS
+        localityCtrl.text = data["locality"] ?? "";
+        streetCtrl.text =
+            data["street"] ?? data["landmark"] ?? "";
+
+        // ✅ LAT LNG
+        latitude = data["latitude"]?.toDouble() ?? latitude;
+        longitude = data["longitude"]?.toDouble() ?? longitude;
+
+        // ✅ ADDRESS (optional)
+        selectedAddress = data["locality"] ?? "";
+      });
+    }
+  } catch (e) {
+    debugPrint("❌ location load error: $e");
+  }
+}
   // ── Progress Card ─────────────────────────────────────────────────────────
   Widget _progressCard() {
     return Container(

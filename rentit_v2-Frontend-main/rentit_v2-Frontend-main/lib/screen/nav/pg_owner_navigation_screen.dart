@@ -4,6 +4,7 @@ import 'package:rentit/main/enquires.dart';
 import 'package:rentit/pg_page/Listingscreen.dart';
 import 'package:rentit/screen/DashboardScreen.dart';
 import 'package:rentit/pg_page/pg_post/PostpertyNavscreen.dart';
+import 'package:rentit/screen/ProfileScreen.dart';
 
 class PgOwnerNavigationScreen extends StatefulWidget {
   const PgOwnerNavigationScreen({super.key});
@@ -20,7 +21,7 @@ class _PgOwnerNavigationScreenState extends State<PgOwnerNavigationScreen> {
     DashboardPage(),
     MyListingsScreen(),
     EnquiriesScreen(),
-    Placeholder(),
+    AccountScreen(),
   ];
 
   static const Color activeColor = Color(0xFF009688);

@@ -3,6 +3,8 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
+import 'package:rentit/screen/LocationApi.dart';
+import 'package:rentit/screen/location_service.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:rentit/Locations/LocationScreen.dart';
 import 'package:rentit/screen/nav/pg_owner_navigation_screen.dart';
@@ -12,7 +14,7 @@ import 'package:rentit/main/ViewAllpropertys.dart';
 import 'package:rentit/screen/DashboardScreen.dart';
 
 // ─── Constants ────────────────────────────────────────────────────────────────
-const String _kBaseUrl          = "https://rentit-vp5s.onrender.com";
+const String _kBaseUrl          = "http://10.119.213.103:5000";
 const String _kSearchHistoryKey = "search_history";
 const int    _kMaxHistory       = 8;
 
@@ -58,7 +60,6 @@ double? _minRent(Map p) {
       ..sort();
     if (rents.isNotEmpty) return rents.first;
   }
-  // roomType might be a JSON string
   if (roomType is String) {
     try {
       final parsed = jsonDecode(roomType);
@@ -212,7 +213,21 @@ class _RentHomeScreenState extends State<RentHomeScreen> {
   bool _showHistory  = false;
   List<String> _history = [];
 
-  // profile popup
+  // ── FIX: Single flag to track if city has been fetched ──────────────────────
+  bool _cityLoaded = false;
+
+  // ── FIX: Normalised current city (lowercase, trimmed) for comparison ────────
+  String? _currentCityNormalised;
+
+  // All available cities to show in "Explore More Areas"
+  static const List<String> _allExploreCities = [
+    "Chennai",
+    "Bangalore",
+    "Coimbatore",
+    "Hyderabad",
+  ];
+
+  // ── profile popup
   bool _showProfilePopup = false;
   bool _savingProfile    = false;
   final _nameCtrl  = TextEditingController();
@@ -226,6 +241,9 @@ class _RentHomeScreenState extends State<RentHomeScreen> {
   void initState() {
     super.initState();
     _fetchAll();
+    // ── FIX: Call _initLocation() only ONCE — it internally calls _getUserCity()
+    _initLocation();
+    
     _loadHistory();
     _checkProfile();
     _searchFocus.addListener(() {
@@ -258,6 +276,21 @@ class _RentHomeScreenState extends State<RentHomeScreen> {
   // ── data ────────────────────────────────────────────────────────────────────
   Future<String?> _token() async =>
       (await SharedPreferences.getInstance()).getString("token");
+
+  // ── FIX: _initLocation sends GPS then fetches the city from /user/me ────────
+  Future<void> _initLocation() async {
+    try {
+      final location = await LocationService.getLocation();
+      await LocationApi.sendLocation(location);
+      print("✅ LOCATION SENT");
+    } catch (e) {
+      print("Location send error: $e");
+    }
+
+    // Always try to fetch city regardless of whether GPS send succeeded
+    if (!mounted) return;
+    await _getUserCity();
+  }
 
   Future<void> _fetchAll() async {
     if (!mounted) return;
@@ -308,7 +341,6 @@ class _RentHomeScreenState extends State<RentHomeScreen> {
         return true;
       }).toList();
 
-  // ── FIXED: check foodType JSON object (breakfast/lunch/dinner booleans) ──
   bool _hasFoodType(Map p) {
     final food = p["foodType"];
     if (food == null) return false;
@@ -329,11 +361,9 @@ class _RentHomeScreenState extends State<RentHomeScreen> {
     }
   }
 
-  // ── FIXED: only show properties that have foodType with at least one meal true
   List<dynamic> get _withFood =>
       _pgOnly.where((p) => _hasFoodType(p as Map)).toList();
 
-  // ── food label helper ─────────────────────────────────────────────────────
   String _foodLabel(Map p) {
     final food = p["foodType"];
     if (food == null) return "With Food";
@@ -358,7 +388,7 @@ class _RentHomeScreenState extends State<RentHomeScreen> {
     }
   }
 
-  // ── search history ───────────────────────────────────────────────────────────
+  // ── search history ──────────────────────────────────────────────────────────
   Future<void> _loadHistory() async {
     final p = await SharedPreferences.getInstance();
     _s(() => _history = p.getStringList(_kSearchHistoryKey) ?? []);
@@ -402,7 +432,7 @@ class _RentHomeScreenState extends State<RentHomeScreen> {
     );
   }
 
-  // ── profile ──────────────────────────────────────────────────────────────────
+  // ── profile ─────────────────────────────────────────────────────────────────
   Future<void> _checkProfile() async {
     try {
       final prefs = await SharedPreferences.getInstance();
@@ -458,6 +488,47 @@ class _RentHomeScreenState extends State<RentHomeScreen> {
           .showSnackBar(const SnackBar(content: Text("Error saving profile")));
     } finally {
       setState(() => _savingProfile = false);
+    }
+  }
+
+  // ── FIX: _getUserCity — fetches city from /user/me and stores normalised ────
+  // Called only from _initLocation(), never called directly anywhere else.
+  Future<void> _getUserCity() async {
+    try {
+      final token = await _token();
+      if (token == null) {
+        // No token — mark as loaded so the section renders with all cities
+        if (mounted) setState(() => _cityLoaded = true);
+        return;
+      }
+
+      final res = await http.get(
+        Uri.parse("$_kBaseUrl/user/me"),
+        headers: {"Authorization": "Bearer $token"},
+      );
+
+      print("USER API RESPONSE: ${res.body}");
+
+      if (!mounted) return;
+
+      if (res.statusCode == 200) {
+        final data = jsonDecode(res.body);
+        final rawCity = data["city"]?.toString().trim() ?? "";
+        setState(() {
+          // ── FIX: store both the raw value and the normalised (lowercase)
+          //         version so the comparison in _buildExploreAreas is robust.
+          _currentCityNormalised = rawCity.toLowerCase();
+          _cityLoaded = true;
+        });
+        print("✅ CURRENT CITY SET: $rawCity (normalised: $_currentCityNormalised)");
+      } else {
+        // Non-200 — still mark loaded so UI doesn't stay in shimmer forever
+        setState(() => _cityLoaded = true);
+      }
+    } catch (e) {
+      print("_getUserCity error: $e");
+      // On error mark as loaded — fall back to showing all cities
+      if (mounted) setState(() => _cityLoaded = true);
     }
   }
 
@@ -599,7 +670,7 @@ class _RentHomeScreenState extends State<RentHomeScreen> {
             ),
             const SizedBox(height: 16),
 
-            // ── Hero row (text + illustration) ──
+            // ── Hero row ──
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 0, 0, 0),
               child: Row(
@@ -646,44 +717,12 @@ class _RentHomeScreenState extends State<RentHomeScreen> {
                       ],
                     ),
                   ),
-                  SizedBox(
-                    width: sw * 0.38,
-                    height: 160,
-                    child: _heroIllustration(),
-                  ),
                 ],
               ),
             ),
           ],
         ),
       ),
-    );
-  }
-
-  Widget _heroIllustration() {
-    return Stack(
-      alignment: Alignment.bottomCenter,
-      children: [
-        Positioned(
-          bottom: 0,
-          right: 0,
-          child: Container(
-            width: 130,
-            height: 130,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              color: kPrimaryDark.withOpacity(0.35),
-            ),
-          ),
-        ),
-        Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: const [
-            Icon(Icons.person, color: Colors.white, size: 56),
-            Icon(Icons.luggage, color: Colors.white70, size: 40),
-          ],
-        ),
-      ],
     );
   }
 
@@ -1364,11 +1403,7 @@ class _RentHomeScreenState extends State<RentHomeScreen> {
     );
   }
 
-  // ══════════════════════════════════════════════════════════════════════════
-  //  ─── PG WITH FOOD ─────────────────────────────────────────────────────
-  //  FIXED: uses _hasFoodType() to check foodType JSON object
-  //  FIXED: uses same card design as ViewAllpropertys.dart (_buildCardMobile)
-  // ══════════════════════════════════════════════════════════════════════════
+  // ─── PG WITH FOOD ──────────────────────────────────────────────────────────
   Widget _buildPgWithFood() {
     final items = _withFood.take(6).toList();
     return Container(
@@ -1426,7 +1461,6 @@ class _RentHomeScreenState extends State<RentHomeScreen> {
     );
   }
 
-  /// Same card design as ViewAllpropertys.dart _buildCardMobile
   Widget _foodCardFull(Map<String, dynamic> p) {
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
@@ -1482,7 +1516,6 @@ class _RentHomeScreenState extends State<RentHomeScreen> {
                 )
               : _noImg(height),
         ),
-        // Gender badge
         Positioned(
           top: 10,
           left: 10,
@@ -1496,13 +1529,11 @@ class _RentHomeScreenState extends State<RentHomeScreen> {
                     : Icons.people,
           ),
         ),
-        // Food badge
         Positioned(
           top: 10,
           left: gLabel.length * 7 + 52.0,
           child: _iconBadge(foodLbl, kOrange, icon: Icons.restaurant_outlined),
         ),
-        // 24Hr Gate badge
         if (gateVal == "24 Hours")
           Positioned(
             top: 46,
@@ -1510,7 +1541,6 @@ class _RentHomeScreenState extends State<RentHomeScreen> {
             child: _iconBadge("24Hr Gate", Colors.black54,
                 icon: Icons.lock_open_outlined),
           ),
-        // Verified badge
         if (p["isDraft"] != true)
           Positioned(
             top: 10,
@@ -1518,13 +1548,11 @@ class _RentHomeScreenState extends State<RentHomeScreen> {
             child: _iconBadge("Verified", Colors.black54.withOpacity(0.75),
                 icon: Icons.verified),
           ),
-        // Time ago
         Positioned(
           bottom: 10,
           left: 10,
           child: _iconBadge(_timeAgo(p["createdAt"]?.toString()), Colors.black54),
         ),
-        // Photo count
         if (images.length > 1)
           Positioned(
             bottom: 10,
@@ -1532,7 +1560,6 @@ class _RentHomeScreenState extends State<RentHomeScreen> {
             child: _iconBadge("${images.length} photos", Colors.black54,
                 icon: Icons.photo_library_outlined),
           ),
-        // Save + Share buttons
         Positioned(
           top: 6,
           right: 6,
@@ -1578,7 +1605,6 @@ class _RentHomeScreenState extends State<RentHomeScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Title + Price row
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -1615,7 +1641,6 @@ class _RentHomeScreenState extends State<RentHomeScreen> {
             ],
           ),
           const SizedBox(height: 3),
-          // Address
           Row(
             children: [
               const Icon(Icons.location_on, size: 12, color: kPrimary),
@@ -1630,7 +1655,6 @@ class _RentHomeScreenState extends State<RentHomeScreen> {
               ),
             ],
           ),
-          // Deposit
           Padding(
             padding: const EdgeInsets.only(top: 2),
             child: deposit == 0
@@ -1661,7 +1685,6 @@ class _RentHomeScreenState extends State<RentHomeScreen> {
                   ),
           ),
           const SizedBox(height: 7),
-          // Chips
           Wrap(
             spacing: 5,
             runSpacing: 5,
@@ -1673,7 +1696,6 @@ class _RentHomeScreenState extends State<RentHomeScreen> {
                   kPrimaryLight,
                   kPrimaryDark,
                 ),
-              // Food chip — always shown since this is a food section card
               _iChip(
                 Icons.restaurant_outlined,
                 foodLbl,
@@ -1718,7 +1740,6 @@ class _RentHomeScreenState extends State<RentHomeScreen> {
             ],
           ),
           const SizedBox(height: 6),
-          // Amenity tags
           if (amenities.isNotEmpty)
             Wrap(
               spacing: 4,
@@ -1731,7 +1752,6 @@ class _RentHomeScreenState extends State<RentHomeScreen> {
           const SizedBox(height: 8),
           const Divider(color: kBorder, height: 1),
           const SizedBox(height: 8),
-          // Action buttons — same as ViewAllpropertys.dart
           Row(
             children: [
               Expanded(
@@ -1942,21 +1962,60 @@ class _RentHomeScreenState extends State<RentHomeScreen> {
   }
 
   // ─── EXPLORE AREAS ─────────────────────────────────────────────────────────
+  // ── FIX: Show shimmer while city is loading; once loaded, exclude the
+  //         user's current city and always show exactly 3 cities. ─────────────
   Widget _buildExploreAreas() {
-    final cities = [
-      "Chennai",
-      "Bangalore",
-      "Coimbatore",
-      "Hyderabad",
-      "Mumbai"
-    ];
+    // While city hasn't been fetched yet, show a loading shimmer row
+    if (!_cityLoaded) {
+      return Container(
+        color: Colors.white,
+        padding: const EdgeInsets.fromLTRB(16, 14, 0, 16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Padding(
+              padding: EdgeInsets.only(right: 16),
+              child: Text(
+                "Explore More Areas",
+                style: TextStyle(
+                    fontSize: 16, fontWeight: FontWeight.bold, color: kText),
+              ),
+            ),
+            const SizedBox(height: 12),
+            SizedBox(
+              height: 100,
+              child: ListView.builder(
+                scrollDirection: Axis.horizontal,
+                padding: const EdgeInsets.only(right: 16),
+                itemCount: 3,
+                itemBuilder: (_, __) => _shimmerCard(150, 100),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    // ── FIX: Filter out only the user's current city (case-insensitive).
+    //         Always show at most 3 cities from the remaining list. ──────────
+final citiesToShow = _allExploreCities
+    .where((c) =>
+        _currentCityNormalised == null ||
+        _currentCityNormalised!.isEmpty ||
+        c.toLowerCase().trim() != _currentCityNormalised)
+    .take(3)
+    .toList();
+
+    // If somehow all cities were filtered (shouldn't happen), show nothing
+    if (citiesToShow.isEmpty) return const SizedBox.shrink();
+
     final colors = [
       [const Color(0xFF1EB6A8), const Color(0xFF0D9488)],
       [const Color(0xFF667EEA), const Color(0xFF764BA2)],
       [const Color(0xFFF093FB), const Color(0xFFF5576C)],
       [const Color(0xFF4FACFE), const Color(0xFF00F2FE)],
-      [const Color(0xFF43E97B), const Color(0xFF38F9D7)],
     ];
+
     return Container(
       color: Colors.white,
       padding: const EdgeInsets.fromLTRB(16, 14, 0, 16),
@@ -1985,9 +2044,9 @@ class _RentHomeScreenState extends State<RentHomeScreen> {
             child: ListView.builder(
               scrollDirection: Axis.horizontal,
               padding: const EdgeInsets.only(right: 16),
-              itemCount: cities.length,
+              itemCount: citiesToShow.length,
               itemBuilder: (_, i) {
-                final city     = cities[i];
+                final city     = citiesToShow[i];
                 final c        = colors[i % colors.length];
                 final hasProps = _pgOnly.any((p) =>
                     (p as Map)["city"]?.toString().toLowerCase() ==
@@ -2222,7 +2281,6 @@ class _RentHomeScreenState extends State<RentHomeScreen> {
         ),
       );
 
-  /// Simple badge (no icon) — used in recommended card / instant card
   Widget _simpleBadge(String label, Color bg) => Container(
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
         decoration: BoxDecoration(
@@ -2236,7 +2294,6 @@ class _RentHomeScreenState extends State<RentHomeScreen> {
         ),
       );
 
-  /// Icon badge — same as ViewAllpropertys _badge()
   Widget _iconBadge(String label, Color bg, {IconData? icon}) => Container(
         padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
         decoration: BoxDecoration(
@@ -2259,7 +2316,6 @@ class _RentHomeScreenState extends State<RentHomeScreen> {
         ),
       );
 
-  /// Inline chip — same as ViewAllpropertys _iChip()
   Widget _iChip(IconData icon, String label, Color bg, Color textColor) =>
       Container(
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
@@ -2284,7 +2340,6 @@ class _RentHomeScreenState extends State<RentHomeScreen> {
         ),
       );
 
-  /// Tag chip — same as ViewAllpropertys _tag()
   Widget _tagChip(String label) {
     if (label.isEmpty) return const SizedBox.shrink();
     return Container(
@@ -2305,7 +2360,6 @@ class _RentHomeScreenState extends State<RentHomeScreen> {
     );
   }
 
-  /// Icon circle button — same as ViewAllpropertys _iconBtn()
   Widget _iconCircleBtn(
     IconData icon, {
     required Color color,
@@ -2351,6 +2405,5 @@ class _RentHomeScreenState extends State<RentHomeScreen> {
         ),
       );
 
-  // needed for kPrimaryDark reference in food card body
   static const Color kPrimaryDark = Color(0xFF0D9488);
 }
